@@ -28,6 +28,6 @@ npm run dist     # 生成安装包，放在 release 文件夹
 ## 说明
 
 - 本软件不下载、不解密受保护的音乐。下载按钮只对作者允许下载的歌曲显示。
-- `public/bg` 里的壁纸版权属于各自的原作者；英雄联盟和原神的角色与商标属于 Riot Games 和米哈游。本项目与这些公司没有关系。壁纸来源编号见[方案](方案.md)第 4 节，作者如有要求会移除。
+- `public/bg` 里的壁纸版权属于各自的原作者；英雄联盟和原神的角色与商标属于 Riot Games 和米哈游。本项目与这些公司没有关系。壁纸来源编号见[方案](方案.md)第 4 节。
 - 歌词来自 [LRCLIB](https://lrclib.net)，免费翻译来自 [MyMemory](https://mymemory.translated.net)。
 - 日语分词使用 kuromoji 和 IPADIC 词典（授权见 [NOTICE](public/dict/NOTICE.md)），英语读音使用 CMU 发音词典，粤语读音使用 to-jyutping。
