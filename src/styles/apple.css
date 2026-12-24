@@ -1,0 +1,52 @@
+/* 苹果：大留白、毛玻璃、大号粗体歌词，背景取自封面。 */
+[data-theme='apple'] {
+  --ink: #17171a; --ink-2: #4f4f58; --ink-3: #7b7b84;
+  --panel: rgb(255 255 255 / 0.62); --panel-2: rgb(255 255 255 / 0.55); --float: rgb(255 255 255 / 0.7);
+  --line: rgb(20 20 40 / 0.1); --hover: rgb(20 20 40 / 0.065);
+  --r: 20px; --r-s: 11px; --cover-r: 12px; --stroke: 1.8; --lyr-weight: 780;
+  --shadow: 0 24px 70px rgb(20 20 50 / 0.24), 0 2px 8px rgb(20 20 50 / 0.08);
+  --glass: blur(34px) saturate(1.8);
+  --rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.85);
+}
+[data-theme='apple'][data-tone='dark'] {
+  color-scheme: dark;
+  --ink: #f7f7fa; --ink-2: #c3c3cd; --ink-3: #9a9aa6; --on-accent: #15151b;
+  --panel: rgb(40 40 50 / 0.52); --panel-2: rgb(255 255 255 / 0.1); --float: rgb(48 48 60 / 0.8);
+  --line: rgb(255 255 255 / 0.13); --hover: rgb(255 255 255 / 0.1);
+  --ok: #6fdca4; --bad: #ff8b8b; --unsure: #ffc76b;
+  --rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.2);
+}
+[data-theme='apple'] .mesh { background: color-mix(in srgb, var(--c2) 26%, #fbfbfd); animation: fade 1s both; }
+[data-theme='apple'] .mesh i { position: absolute; width: 74vmax; height: 74vmax; border-radius: 50%; filter: blur(70px); opacity: 0.5; animation: drift 34s ease-in-out infinite alternate; }
+.mesh i:nth-child(1) { background: radial-gradient(var(--c3), transparent 66%); left: -22vmax; top: -34vmax; }
+.mesh i:nth-child(2) { background: radial-gradient(var(--c2), transparent 66%); right: -20vmax; top: -22vmax; animation-delay: -9s; }
+.mesh i:nth-child(3) { background: radial-gradient(var(--c1), transparent 66%); right: -10vmax; bottom: -46vmax; opacity: 0.34 !important; animation-delay: -18s; }
+.mesh i:nth-child(4) { background: radial-gradient(var(--c3), transparent 62%); left: 4vmax; bottom: -48vmax; animation-delay: -25s; }
+@keyframes drift { to { transform: translate(9vmax, 6vmax) scale(1.14); } }
+[data-theme='apple'][data-tone='dark'] .mesh { background: color-mix(in srgb, var(--c1) 62%, #0b0b10); }
+[data-theme='apple'][data-tone='dark'] .mesh i { opacity: 0.62; }
+[data-theme='apple'] .mesh::after { content: ''; position: absolute; inset: 0; background: rgb(255 255 255 / 0.4); }
+[data-theme='apple'][data-tone='dark'] .mesh::after { background: rgb(8 8 14 / 0.34); }
+
+[data-theme='apple'] :is(.panel, .side, .bar, .phone-note) { backdrop-filter: var(--glass); box-shadow: var(--rim), 0 6px 24px rgb(20 20 50 / 0.06); }
+[data-theme='apple'] :is(.pop, .dialog, .drawer, .mini) { background: color-mix(in srgb, var(--panel) 60%, rgb(255 255 255 / 0.62)); box-shadow: var(--rim), var(--shadow); }
+[data-theme='apple'][data-tone='dark'] :is(.pop, .dialog, .drawer, .mini) { background: rgb(38 38 48 / 0.86); }
+[data-theme='apple'] .side { margin: 12px 0 0 12px; border-radius: 22px; background: var(--panel); padding: 16px 10px; }
+[data-theme='apple'] .bar { margin: 12px; border-radius: 26px; background: var(--panel); min-height: 72px; padding: 6px 18px 6px 12px; }
+[data-theme='apple'] .bar-cover { --cover-r: 11px; }
+[data-theme='apple'] .logo { background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 72%, #fff), var(--accent)); }
+[data-theme='apple'] .nav-ic { color: var(--accent); }
+[data-theme='apple'] :is(.search, .btn, .seg, .input) { border-color: transparent; }
+[data-theme='apple'] .btn { border-radius: 99px; }
+[data-theme='apple'] .search { border-radius: 99px; box-shadow: var(--rim); }
+[data-theme='apple'] .play { background: var(--ink); color: var(--on-ink, #fff); }
+[data-theme='apple'][data-tone='dark'] .play { --on-ink: #17171a; }
+[data-theme='apple'] .seg .on { background: var(--ink); color: #fff !important; }
+[data-theme='apple'][data-tone='dark'] .seg .on { color: #17171a !important; }
+[data-theme='apple'] :is(h1, h2) { letter-spacing: -0.015em; }
+[data-theme='apple'] .line:not(.active, :hover) { filter: blur(calc((var(--near) - 1) * 0.55px)); }
+[data-theme='apple'] .line .zh { font-weight: 560; }
+[data-theme='apple'] .line-acts { box-shadow: var(--rim); border-radius: 99px; backdrop-filter: blur(20px); }
+[data-theme='apple'] .bigcover .cover { --cover-r: 18px; box-shadow: 0 34px 80px color-mix(in srgb, var(--accent) 34%, rgb(0 0 0 / 0.34)), 0 4px 14px rgb(0 0 0 / 0.14); }
+[data-theme='apple'] :is(.covers, .resume-main, .song-head, .folder-head) .cover { box-shadow: 0 8px 24px rgb(20 20 50 / 0.18); }
+[data-theme='apple'] .drawer { margin: 12px; border-radius: 26px; }

@@ -1,0 +1,17 @@
+import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/noto-sans-sc'
+import '@fontsource-variable/noto-serif-sc'
+import '@fontsource/zcool-xiaowei'
+import '@fontsource/marcellus'
+import './styles/base.css'
+import './styles/apple.css'
+import './styles/qq.css'
+import './styles/lol.css'
+import './styles/genshin.css'
+import './styles/mobile.css'
+import './store'
+import { App } from './App'
+
+if (window.native) document.documentElement.classList.add('native')
+createRoot(document.getElementById('root')!).render(<App />)

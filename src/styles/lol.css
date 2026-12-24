@@ -1,0 +1,83 @@
+/* 英雄联盟：细金边、切角、衬线标题。两种皮肤各有一套颜色。 */
+[data-theme='lol'] {
+  --f-title: var(--f-serif); --stroke: 1.5; --r: 0px; --r-s: 0px; --cover-r: 0px; --lyr-weight: 600;
+  --cut: 11px;
+  --clip: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  --ring: polygon(evenodd, var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut), var(--cut) 0,
+    calc(var(--cut) + 0.5px) 1.2px, 1.2px calc(var(--cut) + 0.5px), 1.2px calc(100% - 1.2px), calc(100% - var(--cut) - 0.5px) calc(100% - 1.2px), calc(100% - 1.2px) calc(100% - var(--cut) - 0.5px), calc(100% - 1.2px) 1.2px, calc(var(--cut) + 0.5px) 1.2px);
+}
+[data-theme='lol'][data-tone='dark'] {
+  color-scheme: dark;
+  --ink: #f3ead8; --ink-2: #c3b99f; --ink-3: #94896f; --on-accent: #1c0a26;
+  --panel: rgb(13 9 21 / 0.74); --panel-2: rgb(30 20 42 / 0.72); --float: rgb(24 15 36 / 0.92);
+  --line: rgb(200 170 110 / 0.28); --hover: rgb(224 139 255 / 0.12);
+  --metal: linear-gradient(150deg, #f0dfb4, #c8aa6e 22%, #785a28 58%, #c8aa6e);
+  --title: linear-gradient(180deg, #fff6dc, #d9bd80);
+  --shadow: 0 24px 70px rgb(0 0 0 / 0.7); --ok: #7fdcae; --bad: #ff8a8a; --unsure: #ffc76b;
+}
+[data-theme='lol'][data-tone='light'] {
+  --ink: #2a1a52; --ink-2: #5b4a86; --ink-3: #8a7cae;
+  --panel: rgb(253 249 255 / 0.8); --panel-2: rgb(255 255 255 / 0.76); --float: rgb(255 255 255 / 0.9);
+  --line: rgb(122 84 190 / 0.24); --hover: rgb(160 47 192 / 0.1);
+  --metal: linear-gradient(120deg, #ff86d3, #9d86ff 36%, #55cfff 68%, #ff9ae0);
+  --title: linear-gradient(95deg, #7a28c8, #c22d96 60%, #2b86c9);
+  --shadow: 0 24px 70px rgb(80 30 140 / 0.32);
+}
+[data-theme='lol'] .scrim { background:
+  linear-gradient(0deg, rgb(var(--tint) / calc(0.86 * var(--dim))), transparent 26%),
+  linear-gradient(90deg, rgb(var(--tint) / calc(0.86 * var(--dim))), rgb(var(--tint) / calc(0.66 * var(--dim))) 34%, rgb(var(--tint) / calc(0.12 * var(--dim))) 66%, transparent); }
+[data-bg='dove'] .scrim { opacity: 1; --dim: 1.12; }
+[data-theme='lol'] :is(h1, h2) { background: var(--title); background-clip: text; color: transparent; width: fit-content; font-weight: 600; }
+[data-theme='lol'] h1:lang(ja), [data-theme='lol'] h1:lang(zh-HK) { font-family: var(--f-serif); }
+[data-theme='lol'] .panel { position: relative; clip-path: var(--clip); backdrop-filter: blur(16px); }
+[data-theme='lol'] .pop.panel { position: fixed; }
+[data-theme='lol'] .panel::after { content: ''; position: absolute; inset: 0; background: var(--metal); clip-path: var(--ring); pointer-events: none; opacity: 0.85; }
+[data-theme='lol'] :is(.pop, .dialog, .drawer, .mini) { --panel: rgb(14 9 23 / 0.96); }
+[data-theme='lol'][data-tone='light'] :is(.pop, .dialog, .drawer, .mini) { --panel: rgb(252 248 255 / 0.96); }
+[data-theme='lol'] .drawer { clip-path: none; }
+[data-theme='lol'] .drawer::after { clip-path: none; inset: 0 auto 0 0; width: 1.5px; }
+[data-theme='lol'] .side { padding: 18px 0 12px; border-right: 1px solid var(--line); background: linear-gradient(90deg, rgb(var(--tint) / 0.6), rgb(var(--tint) / 0.24)); }
+[data-theme='lol'] .brand { padding: 0 18px; }
+[data-theme='lol'] .logo { background: var(--metal); color: rgb(var(--tint)); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); width: 44px; height: 44px; }
+[data-theme='lol'] .logo .ic { width: 18px; height: 18px; stroke-width: 2; }
+[data-theme='lol'] .brand b { letter-spacing: 0.12em; font-size: 19px; }
+[data-theme='lol'] .nav button, [data-theme='lol'] .side-folders > button { padding-left: 22px; min-height: 42px; }
+[data-theme='lol'] .nav button { font-family: var(--f-title); letter-spacing: 0.05em; font-size: 15px; }
+[data-theme='lol'] :is(.nav, .side-folders) .on { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent), transparent); }
+[data-theme='lol'] :is(.nav, .side-folders) .on::before { content: ''; position: absolute; left: -5px; top: calc(50% - 5px); width: 10px; height: 10px; rotate: 45deg; background: var(--metal); box-shadow: 0 0 12px var(--accent); }
+[data-theme='lol'] .nav .on .ic { color: var(--accent); }
+[data-theme='lol'] .side-folders header { padding: 6px 10px 4px 22px; }
+[data-theme='lol'] .bar { background: linear-gradient(180deg, rgb(var(--tint) / 0.72), rgb(var(--tint) / 0.92)); backdrop-filter: blur(14px); }
+[data-theme='lol'] .bar::before { content: ''; position: absolute; inset: 0 0 auto; height: 1.5px; background: linear-gradient(90deg, transparent, var(--accent-2) 20%, var(--accent) 50%, var(--accent-2) 80%, transparent); }
+[data-theme='lol'] .btn:not(.btn-icon, .btn-ghost) { --cut: 7px; position: relative; clip-path: var(--clip); border: 0; background: var(--panel-2); font-family: var(--f-title); letter-spacing: 0.03em; }
+[data-theme='lol'] .btn:not(.btn-icon, .btn-ghost)::after { content: ''; position: absolute; inset: 0; background: var(--metal); clip-path: var(--ring); }
+[data-theme='lol'] .btn:not(.btn-icon, .btn-ghost):hover { background: color-mix(in srgb, var(--accent) 26%, var(--panel-2)); }
+[data-theme='lol'] .btn-main:not(.btn-icon, .btn-ghost), [data-theme='lol'] .btn-main:not(.btn-icon, .btn-ghost):hover { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent)); color: var(--on-accent); font-weight: 700; }
+[data-theme='lol'] .play, [data-theme='lol'] .rec-btn { border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 60%, #fff), var(--accent)); box-shadow: none; }
+[data-theme='lol'] .play { width: 54px; height: 54px; }
+[data-theme='lol'] .rec-btn { width: 104px; height: 104px; }
+[data-theme='lol'] .slider::-webkit-slider-thumb { border-radius: 0; rotate: 45deg; width: 11px; height: 11px; margin-top: -3.5px; background: var(--accent-2); box-shadow: 0 0 10px var(--accent); }
+[data-theme='lol'] :is(.track-ov, .cover-btn, .folder-art, .tag, .hints li, .seg, .pip, .bg-wall button, .toast, .dots li) { border-radius: 0; }
+[data-theme='lol'] .tag { border: 1px solid var(--line); background: none; }
+[data-theme='lol'] :is(.cover-btn, .bar-cover, .resume-main > .cover, .song-head > .cover, .mini > .cover, .collage) { outline: 1px solid var(--accent-2); outline-offset: 3px; }
+[data-theme='lol'] .covers { gap: 26px 24px; padding: 4px; }
+[data-theme='lol'] .covers b { margin-top: 12px; }
+[data-theme='lol'] .dots li { transform: skewX(-28deg); }
+[data-theme='lol'] .hints li { border-left: 2px solid var(--accent); background: rgb(var(--tint) / 0.55); }
+[data-theme='lol'] .words:is(:lang(ja), :lang(zh-HK)) { font-family: var(--f-serif); }
+[data-theme='lol'] .words:lang(en) .o { font-family: 'Noto Serif SC Variable', serif; font-weight: 650; }
+[data-theme='lol'] .active .now { text-shadow: 0 0 22px var(--accent), 0 0 5px rgb(var(--tint) / 0.7); }
+[data-theme='lol'][data-tone='light'] .active .now { text-shadow: 0 0 16px rgb(255 140 226 / 0.7); }
+[data-theme='lol'] .line.active::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 2px; background: linear-gradient(transparent, var(--accent-2) 20%, var(--accent) 80%, transparent); }
+[data-theme='lol'] .line.active { padding-left: 20px; margin-left: -20px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%); }
+[data-theme='lol'] .bigcover { display: none; }
+[data-theme='lol'] .learn-side { align-content: end; }
+[data-theme='lol'] .theme-card, [data-theme='lol'] .swatch { border-radius: 0; }
+[data-theme='lol'] .desk { border-radius: 0; clip-path: var(--clip); --desk-accent: #eaa6ff; }
+[data-theme='lol'] .folder-card.new { border-radius: 0; }
+
+/* 学唱页以外：底色更均匀，内容铺满时也看得清 */
+[data-theme='lol']:not([data-page='learn']) .scrim { background: linear-gradient(90deg, rgb(var(--tint) / calc(0.86 * var(--dim))), rgb(var(--tint) / calc(0.62 * var(--dim))) 40%, rgb(var(--tint) / calc(0.46 * var(--dim)))); }
+[data-theme='lol'] { --dimmest: 0.92; }
+[data-theme='lol'] .song-acts .btn-icon { background: var(--panel-2); }
+[data-bg='dove']:not([data-page='learn']) .scrim { background: linear-gradient(90deg, rgb(var(--tint) / 0.94), rgb(var(--tint) / 0.82) 45%, rgb(var(--tint) / 0.72)); }

@@ -1,0 +1,130 @@
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { native, useTrack } from './catalog'
+import { bgById } from './data/themes'
+import { Discover, Library, ProgressPage, VocabPage } from './pages/Browse'
+import { Learn } from './pages/Learn'
+import { Practice } from './pages/Practice'
+import { Settings } from './pages/Settings'
+import { VoicePage } from './pages/Voice'
+import { player, runImport, useApp, usePlayer, useRoute } from './store'
+import { Backdrop } from './ui/Backdrop'
+import { Icon } from './ui/Icon'
+import { DeskLyric, MiniPlayer, Modals, PhoneFrame, PlayerBar, Sidebar, Tabs, ThemePanel, Topbar } from './ui/Shell'
+
+const PAGES: Record<string, () => React.ReactNode> = {
+  discover: Discover,
+  learn: Learn,
+  practice: Practice,
+  voice: VoicePage,
+  library: Library,
+  vocab: VocabPage,
+  progress: ProgressPage,
+  settings: Settings,
+}
+
+function useDarkSystem() {
+  const mq = matchMedia('(prefers-color-scheme: dark)')
+  const [dark, setDark] = useState(mq.matches)
+  useEffect(() => {
+    const on = () => setDark(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return dark
+}
+
+/** 把音乐文件拖到窗口任何位置都能导入。 */
+function DropZone() {
+  const [over, setOver] = useState(false)
+  useEffect(() => {
+    let leave = 0
+    const drag = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      clearTimeout(leave)
+      leave = window.setTimeout(() => setOver(false), 160) // dragover 会一直触发，停了就说明离开了
+      setOver(true)
+    }
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.files.length) return
+      e.preventDefault()
+      setOver(false)
+      const paths = [...e.dataTransfer.files].map((f) => native!.pathOf(f)).filter(Boolean)
+      useApp.getState().set({ modal: { type: 'import' } })
+      void runImport(() => native!.importPaths(paths))
+    }
+    addEventListener('dragover', drag)
+    addEventListener('drop', drop)
+    return () => (removeEventListener('dragover', drag), removeEventListener('drop', drop))
+  }, [])
+  return over ? <div className="drop-veil"><div className="drop"><Icon n="upload" /><b>松开就能导入</b></div></div> : null
+}
+
+export function App() {
+  const { theme, bg: chosen, appearance, rotate, phone, mini, desk, themeOpen, toast } = useApp()
+  const page = useRoute((s) => s.page)
+  const track = useTrack(usePlayer((s) => s.trackId))
+  const systemDark = useDarkSystem()
+  const bg = theme === 'lol' || theme === 'genshin' ? bgById(chosen[theme]) : undefined
+  const tone = bg ? bg.tone : theme === 'qq' ? 'light' : appearance === 'auto' ? (systemDark ? 'dark' : 'light') : appearance
+
+  useLayoutEffect(() => {
+    const el = document.documentElement
+    // 换主题的瞬间关掉过渡，避免文字颜色一层层慢慢追上来
+    el.classList.add('switching')
+    const done = setTimeout(() => el.classList.remove('switching'), 60)
+    Object.assign(el.dataset, { theme, tone, bg: bg?.id ?? '', shape: bg?.shape ?? '', page })
+    const [accent, accent2] = bg ? [bg.accent, bg.accent2] : theme === 'apple' ? [track.accent[tone === 'dark' ? 1 : 0], track.colors[2]] : ['', '']
+    for (const [k, v] of [['--accent', accent], ['--accent-2', accent2], ['--tint', bg?.tint ?? '']]) v ? el.style.setProperty(k, v) : el.style.removeProperty(k)
+    return () => clearTimeout(done)
+  }, [theme, tone, bg, track, page])
+
+  useEffect(() => native?.tone(tone), [tone])
+
+  useEffect(() => {
+    if (!rotate) return
+    const t = setInterval(() => useApp.getState().nextBg(), rotate * 60000)
+    return () => clearInterval(t)
+  }, [rotate])
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (el.closest('input:not([type=range]), select, textarea, button, [role=dialog]')) return
+      if (e.code === 'Space') (e.preventDefault(), player.toggle())
+      if (e.code === 'ArrowRight' && e.ctrlKey) player.skip(1)
+      if (e.code === 'ArrowLeft' && e.ctrlKey) player.skip(-1)
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [])
+
+  const Page = PAGES[page] ?? Discover
+  return (
+    <>
+      <Backdrop bg={bg} track={track} />
+      {phone ? (
+        <PhoneFrame />
+      ) : mini ? (
+        <MiniPlayer />
+      ) : (
+        <div className="app" data-page={page}>
+          <Sidebar />
+          <div className="main">
+            <Topbar />
+            <main className="view" key={page}>
+              <Page />
+            </main>
+          </div>
+          <PlayerBar />
+          <Tabs />
+        </div>
+      )}
+      {desk && !phone && <DeskLyric />}
+      {themeOpen && <ThemePanel />}
+      <Modals />
+      {native && <DropZone />}
+      {toast && <div className="toast" role="status" key={toast.id}>{toast.text}</div>}
+    </>
+  )
+}

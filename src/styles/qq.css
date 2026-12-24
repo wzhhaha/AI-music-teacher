@@ -1,0 +1,77 @@
+/* QQ：蓝白清爽，联系人式列表，歌词是聊天气泡。 */
+[data-theme='qq'] {
+  --f-ui: 'Microsoft YaHei UI', 'Noto Sans SC Variable', system-ui, sans-serif;
+  --f-title: var(--f-ui);
+  --accent: #0082e0; --ink: #14202e; --ink-2: #51627a; --ink-3: #8494a8;
+  --panel: #fff; --panel-2: #fff; --float: #fff; --line: #d9e6f3; --hover: #e9f3fd;
+  --r: 12px; --r-s: 8px; --cover-r: 10px; --stroke: 2; --lyr-weight: 650;
+  --shadow: 0 14px 44px rgb(20 80 140 / 0.2), 0 0 0 1px rgb(20 90 160 / 0.07);
+  --side-w: 244px;
+}
+[data-theme='qq'] .sky { background: linear-gradient(180deg, #cfe8ff, #eaf5ff 46%, #f6fbff); }
+.sky i { position: absolute; border-radius: 50%; background: radial-gradient(#fff, transparent 68%); opacity: 0.9; }
+.sky i:nth-child(1) { width: 60vw; height: 30vw; left: 22vw; top: -14vw; }
+.sky i:nth-child(2) { width: 50vw; height: 34vw; right: -14vw; bottom: -10vw; background: radial-gradient(#ffe9f3, transparent 66%); }
+.sky i:nth-child(3) { width: 46vw; height: 28vw; left: 10vw; bottom: -14vw; background: radial-gradient(#d5efff, transparent 66%); }
+[data-theme='qq'] .side { padding: 0 0 12px; gap: 10px; background: rgb(255 255 255 / 0.86); border-right: 1px solid var(--line); }
+[data-theme='qq'] .brand { padding: 18px 16px 16px; color: #fff; background: linear-gradient(125deg, #006fd0, #0093ee 62%, #22b0f8); gap: 12px; }
+[data-theme='qq'] .logo { width: 46px; height: 46px; border-radius: 50%; background: #fff; color: #0082e0; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.55); position: relative; }
+[data-theme='qq'] .logo::after { content: ''; position: absolute; right: 0; bottom: 0; width: 13px; height: 13px; border-radius: 50%; background: #2fc26b; border: 2px solid #fff; }
+[data-theme='qq'] .brand small { color: #fff; }
+[data-theme='qq'] .status::before { content: '在线 · '; }
+[data-theme='qq'] .level { display: flex; align-self: start; color: #ffe27a; gap: 1px; }
+[data-theme='qq'] .level .ic { width: 14px; height: 14px; stroke-width: 1; }
+[data-theme='qq'] :is(.nav, .side-folders) { padding: 0 8px; }
+[data-theme='qq'] .nav button { min-height: 44px; color: var(--ink); }
+[data-theme='qq'] .nav-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: var(--c, #0082e0); }
+[data-theme='qq'] .nav-ic .ic { width: 18px; height: 18px; }
+[data-theme='qq'] [data-id='learn'] { --c: #13a05c; }
+[data-theme='qq'] [data-id='practice'] { --c: #e35d6a; }
+[data-theme='qq'] [data-id='voice'] { --c: #c255b8; }
+[data-theme='qq'] [data-id='library'] { --c: #d97a1a; }
+[data-theme='qq'] [data-id='vocab'] { --c: #7a63dd; }
+[data-theme='qq'] [data-id='progress'] { --c: #0f97a8; }
+[data-theme='qq'] [data-id='settings'] { --c: #71839a; }
+[data-theme='qq'] :is(.nav, .side-folders) .on { background: #d3eaff; }
+[data-theme='qq'] .side-folders { border-top: 1px solid var(--line); padding-top: 8px; }
+[data-theme='qq'] .side-folders header > span:first-child::before { content: '▾ '; }
+[data-theme='qq'] .side-folders > button > .ic { color: #0082e0; }
+[data-theme='qq'] .side-folders > button > .ic-fill { color: #f0435f; }
+[data-theme='qq'] .bar { background: rgb(255 255 255 / 0.94); border-top: 1px solid var(--line); }
+[data-theme='qq'] .bar-cover { --cover-r: 50%; }
+[data-theme='qq'] .panel { box-shadow: 0 1px 3px rgb(20 80 140 / 0.09); }
+[data-theme='qq'] :is(.pop, .dialog, .drawer, .mini) { box-shadow: var(--shadow); }
+[data-theme='qq'] .dialog { padding: 0 0 20px; }
+[data-theme='qq'] .dialog > :not(.dialog-head) { margin-inline: 22px; }
+[data-theme='qq'] .dialog .drop { width: calc(100% - 44px); }
+[data-theme='qq'] .dialog-head { background: linear-gradient(100deg, #0076d6, #0a9cf2); color: #fff; padding: 9px 12px 9px 20px !important; }
+[data-theme='qq'] .drawer { padding-top: 0; }
+[data-theme='qq'] .dialog-head h2 { font-size: 16px; }
+[data-theme='qq'] .dialog-head .btn { color: #fff; }
+[data-theme='qq'] .dialog-head .btn:hover { background: rgb(255 255 255 / 0.2); }
+[data-theme='qq'] .btn-main { background: linear-gradient(180deg, #0a90ec, #0079d3); }
+[data-theme='qq'] .btn-main.danger { background: #d8434e; }
+[data-theme='qq'] .play { background: linear-gradient(180deg, #17a0f8, #007ddb); box-shadow: 0 4px 12px rgb(0 125 219 / 0.36); }
+[data-theme='qq'] .resume-main { background: linear-gradient(100deg, #fff 40%, #e2f2ff); }
+/* 气泡 */
+[data-theme='qq'] .lyr-scroll { padding-left: 2px; padding-right: 10px; }
+[data-theme='qq'] .line { margin: 0 0 12px 12px; padding: 0; width: fit-content; max-width: calc(100% - 12px); opacity: 1; display: flex; align-items: center; gap: 8px; }
+[data-theme='qq'] .line-body { position: relative; padding: 9px 16px 10px; border-radius: 4px 16px 16px; background: #fff; box-shadow: 0 1px 4px rgb(20 80 140 / 0.12); transition: background 0.3s, color 0.3s; }
+[data-theme='qq'] .line-body::before { content: ''; position: absolute; left: -8px; top: 0; border: 9px solid transparent; border-top-color: #fff; border-left-width: 0; transform: translateX(1px); }
+[data-theme='qq'] .line .words { font-size: calc(var(--lyr) * 0.74); }
+[data-theme='qq'] .line.active { padding: 0; margin-block: 6px 18px; }
+[data-theme='qq'] .active .line-body { background: linear-gradient(135deg, #0078d6, #0a94ec); color: #fff; padding: 13px 20px 15px; box-shadow: 0 8px 24px rgb(0 120 214 / 0.32); --accent: #ffe27a; --ink-2: #e8f4ff; }
+[data-theme='qq'] .active .line-body::before { border-top-color: #0078d6; }
+[data-theme='qq'] .line.active .words { font-size: calc(var(--lyr) * 0.96); }
+[data-theme='qq'] .line.active .zh { color: #fff; }
+[data-theme='qq'] .active .next { opacity: 0.86; }
+[data-theme='qq'] .active .past, [data-theme='qq'] .active .now { color: #ffe27a; }
+[data-theme='qq'] .active .hints li { background: rgb(0 50 100 / 0.32); }
+[data-theme='qq'] .active code { color: #dcefff; }
+[data-theme='qq'] .hints { margin-right: 0; }
+[data-theme='qq'] .line-acts { position: static; background: none; flex: none; }
+[data-theme='qq'] .active .line-acts { display: grid; grid-template-columns: 1fr 1fr; }
+[data-theme='qq'] .line-acts .btn { background: #fff; box-shadow: 0 1px 3px rgb(20 80 140 / 0.14); border-radius: 50%; }
+[data-theme='qq'] .line-acts .on { background: var(--accent); color: #fff; }
+[data-theme='qq'] .bigcover .cover { --cover-r: 50%; border: 8px solid #fff; box-shadow: 0 16px 44px rgb(20 80 140 / 0.24); }
+[data-theme='qq'] .desk { --desk-accent: #7fcbff; }
