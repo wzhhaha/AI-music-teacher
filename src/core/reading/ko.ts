@@ -234,7 +234,7 @@ function count(d: string, unit: string): string {
 // ---- 词性：只认词表里的词和确定的词尾，拿不准就不标 ----
 
 /** 拆成字母，词干和词尾才好比较：간다 → ㄱㅏㄴㄷㅏ */
-const jamo = (s: string) =>
+export const jamo = (s: string) =>
   [...s]
     .map((c) => {
       if (!isSyl(c)) return c
@@ -276,7 +276,7 @@ const NOMINAL = table({
   依存名词: '것 거 수 줄 데 듯 뿐 적 채 척 만큼',
 })
 /** 助词，分为接在收音后、接在元音后、两种都行。 */
-const [AFTER_CO, AFTER_VO, AFTER_ANY] = [
+export const [AFTER_CO, AFTER_VO, AFTER_ANY] = [
   '이 은 을 과 으로 으로는 으로도 아 이야 이여 이라 이라도 이라면 이라는 이라고 이란 이나 이랑 이에요 이죠 이지 이고 이니까 이었어 이었다 이었던 이었지 이었네 이네 이며',
   '가 는 를 와 로 로는 로도 야 여 라도 라면 라는 라고 란 랑 예요 에요 죠 였어 였다 였던 였지 였네',
   `에 의 에서 에게 에게서 에게로 한테 도 만 만을 만이 만은 만의 처럼 까지 까지도 부터 보다 마다 조차 마저 밖에 들이 들은 들을 들의 들도 들과 들에게 들처럼 에는 에도 에만 엔 에선 에서는 에서도 에게는 에게도
@@ -339,7 +339,7 @@ for (const [w, label] of PREDICATE) conjugate(w, label)
 for (const [w, label] of NOMINAL) if (label === '名词') conjugate(w + '하', '动词')
 
 /** 词尾 → 用法。空 = 普通。 */
-const ENDING = new Map(
+export const ENDING = new Map(
   Object.entries({
     '': `고 지 지만 지는 지도 네 는 ㄴ ㄹ 은 을 다 ㄴ다 는다 는데 ㄴ데 은데 게 기 기에 기만 도록 려 려고 으려 으려고 면서 으면서 며 으며 ㄹ수록 을수록 잖아 는지 ㄴ지 은지 ㄹ지 을지
     ㄹ지도 을지도 ㅁ 음 니 니까 으니 으니까 나 거든 구나 는구나 자마자 고서 길 곤 고는 ㄴ걸 는걸 은걸 ㄹ래 을래 ㄹ래요 을래요 ㄹ텐데 을텐데 ㄴ다고 는다고 다고 다는 ㄴ다는 라고`,
@@ -352,9 +352,9 @@ const ENDING = new Map(
   }).flatMap(([use, s]) => s.trim().split(/\s+/).map((e) => [jamo(e), use] as const)),
 )
 /** 아/어 形后面能接的。 */
-const MORE = new Map([...'서 도 야 라 선 서는 야만 야지'.split(' ').map((e) => [jamo(e), ''] as const), ['', ''], [jamo('요'), '敬语'], [jamo('야죠'), '敬语']])
+export const MORE = new Map([...'서 도 야 라 선 서는 야만 야지'.split(' ').map((e) => [jamo(e), ''] as const), ['', ''], [jamo('요'), '敬语'], [jamo('야죠'), '敬语']])
 /** 可以接在 아/어 形后面、合写成一个词的动词：돌아와、안아줘。形容词只能接 지：예뻐져。 */
-const SECOND = new Set([...'가오보주지내나앉놓두있서'].concat('버리', '오르', '다니').map(jamo))
+export const SECOND = new Set([...'가오보주지내나앉놓두있서'].concat('버리', '오르', '다니').map(jamo))
 const BECOME = new Set([jamo('지')])
 
 type Verb = { label: string; use: string }

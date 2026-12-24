@@ -1,69 +1,131 @@
 import { useEffect, useRef, useState } from 'react'
-import { useTrack } from '../catalog'
-import { HARD, LANG_TAG, type Line } from '../data/songs'
-import { fitOf, go, lineAt, player, singMine, speak, useApp, usePlayer, useRoute } from '../store'
-import { Btn, Mouth, Seg, Slider } from '../ui/bits'
+import { native, useTrack } from '../catalog'
+import type { Coach, Slip } from '../core/coach'
+import { compare, scoreOf, type Judged, type Verdict } from '../core/compare'
+import { HARD, LANG_NAME, LANG_TAG, timingOf, type Line, type Track } from '../data/songs'
+import { openLesson, readText, useStudy } from '../lesson'
+import { record, type Recording, type Take } from '../lib/mic'
+import { useFollowed } from '../player'
+import { PACKS, mb } from '../core/packs'
+import { earOf, hearers, hush, listenTo, LOCAL, playUrl, speak, textOfLine } from '../speech'
+import { go, lineAt, player, useApp, usePackOn, usePlayer, useProviders, useRoute } from '../store'
+import { attempt, Btn, Mouth, Pop, Seg, Slider, Switch } from '../ui/bits'
 import { Cover } from '../ui/Cover'
 import { Icon } from '../ui/Icon'
-import { Words } from './Learn'
+import { Reading, Words } from './Learn'
+import { Listening } from './Study'
 
-type Mark = 'ok' | 'bad' | 'unsure'
-/** 示例结果里“听起来像什么”，对应中文母语者常见的读法。 */
-const HEARD: Record<string, string> = {
-  tsu: 'su', zu: 'zi（没有振动）', jr: 'la / li / lu', wa: 'ha', he: 'he', wo: 'wu', soku: '没有停顿', long: '唱短了一拍', shi: 'si',
-  eo: 'o（嘴唇太圆）', eu: 'u（嘴唇太圆）', stop: '读出了 t', link: '没有连起来', nasal: 't（没有变鼻音）', tense: 'k（送气了）', pal: 'ti', asp: 'g / d',
-  th: 's', dh: 'z', v: 'w', er: 'w', ae: 'e', el: 'ou', ent: '尾音拖长了', ng: 'wo', eoi: 'ui', yu: 'u',
-}
+type Stage = 'read' | 'sing'
+type Phase = 'idle' | 'wait' | 'rec' | 'judge' | 'done'
+const STAGES: [Stage, string][] = [['read', '先读'], ['sing', '再唱']]
+const BARS = 41
 
-function judge(line: Line, tries: number): Mark[] {
+/** 浏览器里看样稿时用的假结果。 */
+const HEARD: Record<string, string> = { tsu: 'su', zu: 'zi', jr: 'la', wa: 'ha', eo: 'o', eu: 'u', link: '没有连起来', th: 's', v: 'w', ng: 'wo', oe: 'o' }
+function sample(line: Line, tries: number): Verdict {
   let hard = 0
-  return line.words.map((w) => {
-    if (!w?.h) return 'ok'
-    hard++
-    if (hard === 1) return tries > 1 ? 'ok' : 'bad'
-    return hard === 2 ? 'unsure' : 'ok'
+  const words = line.words.map((w): Judged | null => {
+    if (!w || w.mark) return null
+    if (!w.h || ++hard > 2 || (hard === 1 && tries > 1)) return { mark: 'ok', hard: [] }
+    return { mark: hard === 1 ? 'bad' : 'unsure', heard: { t: HEARD[w.h[0]] ?? '…', r: '' }, hard: w.h.slice(0, 1) }
   })
+  return { words, like: 0.9, lost: false }
 }
 
-const STAGES = [['read', '先读'], ['sing', '再唱']] as [('read' | 'sing'), string][]
+function keepScore(track: Track, text: string, score: number, v: Verdict) {
+  const { takes, often, set } = useApp.getState()
+  const old = takes[track.id]?.[text]
+  const next = { ...often }
+  for (const h of new Set(v.words.flatMap((w) => (w?.mark === 'bad' ? w.hard : [])))) next[h] = { n: (often[h]?.n ?? 0) + 1, id: track.id, text }
+  set({ takes: { ...takes, [track.id]: { ...takes[track.id], [text]: { best: Math.max(old?.best ?? 0, score), last: score, n: (old?.n ?? 0) + 1 } } }, often: next })
+}
+
+/** 用谁来听：录音会发到网上，所以一定由用户自己选。 */
+function EarMenu({ track }: { track: Track }) {
+  const all = useProviders((s) => s.list)
+  const local = usePackOn('hear')
+  const assign = useApp((s) => s.assign)
+  const list = hearers(all, track.lang)
+  const by = earOf(all, assign.listen, track.lang)
+  const pick = (id: string) => useApp.getState().set({ assign: { ...assign, listen: id } })
+  if (!native) return <small>这是网页样稿，不会使用麦克风，结果是示例</small>
+  return (
+    <Pop width={320} button={(open, toggle) => (
+      <button type="button" className="ear-pick" aria-expanded={open} onClick={toggle}>
+        {by ? (by.id === LOCAL.id ? '由这台电脑听写，录音不会发出去' : <>由{by.name}听写，录音会发给它</>) : '选谁来听你唱得准不准'}
+        <Icon n="down" />
+      </button>
+    )}>
+      {(close) => (
+        <div className="menu">
+          <p className="menu-title">谁来听写</p>
+          {list.map((p) => (
+            <button key={p.id} type="button" className="menu-item" aria-pressed={by?.id === p.id} onClick={() => (pick(p.id), close())}>
+              <Icon n={p.id === LOCAL.id ? 'desk' : 'mic'} />
+              <span>{p.name}<small>{p.id === LOCAL.id ? '不花钱，录音不会发出去' : '录好的这一句会发给它，按它的价格收费'}</small></span>
+              {by?.id === p.id && <Icon n="check" />}
+            </button>
+          ))}
+          <button type="button" className="menu-item" aria-pressed={!by} onClick={() => (pick(''), close())}>
+            <Icon n="ear" />
+            <span>不听写，自己对比<small>录音只留在这台电脑上，和原唱轮流听</small></span>
+            {!by && <Icon n="check" />}
+          </button>
+          {!local && track.lang !== 'und' && (
+            <button type="button" className="menu-item" onClick={() => (close(), go('settings'))}>
+              <Icon n="download" />
+              <span>在这台电脑上听写<small>去设置里下载“{PACKS.hear.name}”，{mb(PACKS.hear.size)}，不花钱</small></span>
+            </button>
+          )}
+          {!list.length && (
+            <>
+              <p className="dialog-text pad">{all.length ? `已添加的接口都听不了${LANG_NAME[track.lang]}。` : '还没有添加接口。'}能听写的有通义千问、OpenAI、Gemini，和兼容 OpenAI 格式的语音接口。</p>
+              <Btn icon="plus" onClick={() => (close(), go('settings'))}>去设置里添加</Btn>
+            </>
+          )}
+        </div>
+      )}
+    </Pop>
+  )
+}
 
 export function Practice() {
   const arg = useRoute((s) => s.arg)
   const id = usePlayer((s) => s.trackId)
   const track = useTrack(id)
+  const study = useStudy((s) => (track.real ? s[id] : undefined))
   const now = usePlayer(lineAt)
+  const following = !!useFollowed()
   const index = arg !== undefined && track.lines[+arg] ? +arg : track.lines[now] ? now : 0
-  const [stage, setStage] = useState<'read' | 'sing'>('read')
-  const [phase, setPhase] = useState<'idle' | 'rec' | 'judge' | 'done'>('idle')
+  const [stage, setStage] = useState<Stage>('read')
+  const [phase, setPhase] = useState<Phase>('idle')
   const [tries, setTries] = useState(0)
   const [slow, setSlow] = useState(0.6)
-  const learned = useApp((s) => s.learned[id]) ?? []
-  const voice = useApp((s) => s.voice)
+  const [take, setTake] = useState<Take | null>(null)
+  const [verdict, setVerdict] = useState<Verdict | null>(null)
+  const [why, setWhy] = useState('') // 听写失败的原因
+  const { learned, phones, along, assign, takes } = useApp()
+  const providers = useProviders((s) => s.list)
+  usePackOn('hear') // 下载好或停用时跟着变
+  const ear = earOf(providers, assign.listen, track.lang)
   const wave = useRef<HTMLDivElement>(null)
+  const job = useRef<{ turn: number; rec: Recording | null; skip: number }>({ turn: 0, rec: null, skip: 0 })
 
-  useEffect(() => (setPhase('idle'), setTries(0), setStage('read')), [index, id])
-  useEffect(() => {
-    if (phase !== 'judge') return
-    const t = setTimeout(() => setPhase('done'), 1100)
-    return () => clearTimeout(t)
-  }, [phase])
-  useEffect(() => {
-    if (phase !== 'rec') return
-    const bars = [...(wave.current?.children ?? [])] as HTMLElement[]
-    const t = setInterval(() => bars.forEach((b, i) => (b.style.transform = `scaleY(${0.12 + Math.random() * 0.88 * Math.sin(((i + 1) / (bars.length + 1)) * Math.PI)})`)), 90)
-    const stop = setTimeout(() => setPhase('judge'), 4200)
-    return () => (clearInterval(t), clearTimeout(stop), bars.forEach((b) => (b.style.transform = '')))
-  }, [phase])
+  const reset = () => {
+    job.current.turn++
+    job.current.rec?.cancel()
+    job.current.rec = null
+    setPhase('idle')
+    setTake(null)
+    setVerdict(null)
+    setWhy('')
+  }
+  useEffect(() => void openLesson(id), [id])
+  useEffect(() => (reset(), setTries(0), setStage('read')), [index, id])
+  useEffect(() => () => (job.current.turn++, job.current.rec?.cancel(), hush()), [])
+  useEffect(() => () => void (take && URL.revokeObjectURL(take.url)), [take])
 
-  if (track.real)
-    return (
-      <div className="empty">
-        <Icon n="mic" />
-        <h2>跟唱纠正在第 4 阶段做</h2>
-        <p>到时可以唱《{track.title}》给 AI 听，逐字标出唱错的地方。现在可以先用示例歌曲看看效果。</p>
-        <Btn icon="lyrics" kind="main" onClick={() => void player.load('ja1')}>打开示例歌曲</Btn>
-      </div>
-    )
+  if (track.real && !track.lines.length) return <Listening track={track} />
   if (!track.lines.length)
     return (
       <div className="empty">
@@ -75,16 +137,87 @@ export function Practice() {
     )
 
   const line = track.lines[index]
-  const marks = judge(line, tries)
-  const wrong = line.words.map((w, i) => ({ w, i, mark: marks[i] })).filter((x) => x.w && x.mark !== 'ok')
-  const total = line.words.filter(Boolean).length
-  const right = total - wrong.length
-  const record = () => {
-    if (phase === 'rec') return setPhase('judge')
-    player.pause()
-    setTries(tries + 1)
-    setPhase('rec')
+  const text = track.real ? (study?.data?.lyrics?.lines[index]?.text ?? textOfLine(id, index)) : textOfLine(id, index)
+  const timed = !following && (!track.sync || track.sync.timed)
+  const seg = timed ? timingOf(track).lines[index] : null
+  const count = track.lines.length
+  const mine = learned[id] ?? []
+  const best = takes[id]?.[text]
+  const withSong = stage === 'sing' && along && !!seg
+
+  const levels: number[] = []
+  const draw = (v: number) => {
+    levels.push(v)
+    const bars = [...(wave.current?.children ?? [])] as HTMLElement[]
+    bars.forEach((b, i) => (b.style.transform = `scaleY(${Math.max(0.09, levels[levels.length - BARS + i] ?? 0)})`))
   }
+  async function finish() {
+    const j = job.current
+    if (!j.rec) return
+    const turn = j.turn
+    const { rec } = j
+    j.rec = null
+    if (withSong) player.pause()
+    setPhase('judge')
+    try {
+      const got = await rec.stop(j.skip)
+      if (turn !== j.turn) return
+      if (!got) {
+        useApp.getState().say('没有录到声音。靠近麦克风一点，或者在设置里换一个麦克风。')
+        return setPhase('idle')
+      }
+      setTake(got)
+      if (ear) {
+        const said = await listenTo(ear, track.lang, got.wav)
+        const words = said ? await readText(track.lang, said) : []
+        if (turn !== j.turn) return
+        const v = compare(line.words, words, track.lang, stage === 'sing')
+        setVerdict(v)
+        if (!v.lost) keepScore(track, text, scoreOf(v).score, v)
+      }
+    } catch (e) {
+      if (turn !== j.turn) return
+      setWhy((e as Error).message)
+    }
+    setPhase('done')
+  }
+  async function start() {
+    if (phase === 'rec') return void finish()
+    reset()
+    hush()
+    player.pause()
+    if (following) player.toggle()
+    setTries(tries + 1)
+    const j = job.current
+    const turn = j.turn
+    if (!native) {
+      setPhase('rec')
+      const t = setInterval(() => draw(Math.random()), 90)
+      return void setTimeout(() => (clearInterval(t), turn === j.turn && (setVerdict(sample(line, tries + 1)), setPhase('done'))), 3000)
+    }
+    setPhase('wait')
+    try {
+      const lead = withSong ? Math.min(1.6, seg.start) : 0
+      const rec = await record({ device: useApp.getState().mic, along: withSong && !useApp.getState().phones, quiet: !withSong, max: withSong ? lead + seg.end - seg.start + 1.2 : 20, onLevel: draw, onEnd: () => void finish() })
+      if (turn !== j.turn) return rec.cancel()
+      j.rec = rec
+      j.skip = Math.max(0, lead - 0.4)
+      setPhase('rec')
+      if (withSong) void player.clip(seg.start - lead, seg.end + 0.3, 1)
+    } catch (e) {
+      if (turn !== j.turn) return
+      useApp.getState().say((e as Error).message)
+      setPhase('idle')
+    }
+  }
+  const tip = {
+    idle: stage === 'read' ? '点一下，把这句读出来' : withSong ? '点一下，跟着原唱唱这句' : '点一下，唱这句',
+    wait: '正在打开麦克风…',
+    rec: withSong ? '跟着唱…唱完会自动停' : '正在听…说完会自动停，也可以再点一下',
+    judge: ear ? '正在逐字比对…' : '正在处理录音…',
+    done: '再点一下，重新来一遍',
+  }[phase]
+  const step = (d: number) => go('practice/' + ((index + d + count) % count))
   return (
     <div className="practice">
       <nav className="lines-nav panel" aria-label="选择句子">
@@ -92,15 +225,15 @@ export function Practice() {
           <Cover track={track} />
           <div>
             <b lang={LANG_TAG[track.lang]}>{track.title}</b>
-            <small>已学会 {learned.length} / {track.lines.length} 句</small>
+            <small>已学会 {mine.length} / {count} 句</small>
           </div>
         </header>
         <ol>
           {track.lines.map((l, i) => (
             <li key={i}>
               <button type="button" className={i === index ? 'on' : ''} aria-current={i === index} onClick={() => go('practice/' + i)}>
-                <i className={'pip' + (learned.includes(i) ? ' done' : '')}>{learned.includes(i) ? <Icon n="check" /> : i + 1}</i>
-                <span lang={LANG_TAG[track.lang]}>{l.words.map((w) => (w ? w.t + (track.lang === 'en' ? ' ' : '') : ' ')).join('')}</span>
+                <i className={'pip' + (mine.includes(i) ? ' done' : '')}>{mine.includes(i) ? <Icon n="check" /> : i + 1}</i>
+                <span lang={LANG_TAG[track.lang]}>{l.words.map((w) => (w ? w.t + (track.lang === 'en' || track.lang === 'ko' ? ' ' : '') : ' ')).join('')}</span>
               </button>
             </li>
           ))}
@@ -109,19 +242,23 @@ export function Practice() {
 
       <section className="stage">
         <div className="stage-top">
-          <Seg label="练习方式" value={stage} options={STAGES} onChange={(v) => (setStage(v), setPhase('idle'), setTries(0))} />
+          <Seg label="练习方式" value={stage} options={STAGES} onChange={(v) => (setStage(v), reset(), setTries(0))} />
           <p>{stage === 'read' ? '先不管旋律，把每个音读准，评分更可靠。' : '跟着旋律唱。长音和转音容易误判，把握不大时会标“不确定”。'}</p>
         </div>
 
         <div className={'stage-line ' + phase}>
-          <Words line={line} lang={track.lang} state={(i) => (phase === 'done' ? 'm-' + marks[i] : '')} onPick={(i) => line.words[i] && speak(line.words[i]!.t, track.lang, slow)} />
-          <p className="zh">{line.zh}</p>
+          <Words line={line} lang={track.lang} state={(i) => (phase === 'done' && verdict?.words[i] ? 'm-' + verdict.words[i].mark : '')} onPick={(i) => line.words[i] && void speak(track.lang === 'ja' ? (line.words[i]!.k ?? line.words[i]!.t) : line.words[i]!.t, line.words[i]!.l ?? track.lang, slow)} />
+          {line.zh && <p className="zh">{line.zh}</p>}
+          <p className="stage-nav">
+            <Btn icon="right" label="上一句" className="flip" onClick={() => step(-1)} />
+            <span>第 {index + 1} / {count} 句{best && <> · 最好 {best.best} 分 · 练过 {best.n} 次</>}</span>
+            <Btn icon="right" label="下一句" onClick={() => step(1)} />
+          </p>
         </div>
 
         <div className="demo">
-          <Btn icon="ear" onClick={() => speak(line.words.map((w) => w?.t ?? '，').join(track.lang === 'en' ? ' ' : ''), track.lang, slow)}>AI 慢读</Btn>
-          <Btn icon="slow" onClick={() => void player.once(index, slow)}>原唱慢放</Btn>
-          <Btn icon="wave" onClick={() => (voice ? void singMine(index, fitOf(id, voice).best) : go('voice'))}>我的声音示范</Btn>
+          <Btn icon="ear" onClick={() => void speak(text, track.lang, slow)}>AI 慢读</Btn>
+          {seg && <Btn icon="slow" onClick={() => (hush(), void player.once(index, slow))}>原唱慢放</Btn>}
           <label className="demo-rate">
             <span>{slow.toFixed(1)} 倍</span>
             <Slider label="示范速度" min={0.4} max={1} step={0.1} value={slow} onChange={setSlow} />
@@ -130,76 +267,142 @@ export function Practice() {
 
         <div className={'rec ' + phase}>
           <div className="wave" ref={wave} aria-hidden="true">
-            {Array.from({ length: 41 }, (_, i) => <i key={i} />)}
+            {Array.from({ length: BARS }, (_, i) => <i key={i} />)}
           </div>
-          <button type="button" className="rec-btn" aria-label={phase === 'rec' ? '停止录音' : '开始录音'} disabled={phase === 'judge'} onClick={record}>
+          <button type="button" className="rec-btn" aria-label={phase === 'rec' ? '停止录音' : '开始录音'} disabled={phase === 'judge' || phase === 'wait'} onClick={() => void start()}>
             <Icon n={phase === 'rec' ? 'pause' : 'mic'} />
           </button>
-          <p role="status">
-            {phase === 'idle' && (stage === 'read' ? '点一下，把这句读出来' : '点一下，跟着唱这句')}
-            {phase === 'rec' && '正在听…读完再点一下'}
-            {phase === 'judge' && '正在逐字比对…'}
-            {phase === 'done' && '再点一下，重新来一遍'}
-          </p>
-          <small>这一页还是示例，不会使用麦克风。真实录音和纠正在第 4 阶段做</small>
+          <p role="status">{tip}</p>
+          {stage === 'sing' && seg && native && (
+            <Switch on={along} onChange={() => useApp.getState().set({ along: !along })} hint={phones ? '请戴耳机，免得把原唱录进去' : '会尽量消掉音箱里的歌声'}>放着原唱一起唱</Switch>
+          )}
+          <EarMenu track={track} />
         </div>
       </section>
 
       <aside className="result panel" aria-live="polite">
-        {phase !== 'done' ? (
+        {phase === 'done' ? (
+          <Result
+            key={tries}
+            {...{ track, line, text, stage, take, verdict, why, slow, seg: !!seg, index }}
+            again={() => void start()}
+            sing={() => (setStage('sing'), reset(), setTries(0))}
+            next={() => (mine.includes(index) || useApp.getState().learn(id, index), step(1))}
+          />
+        ) : (
           <div className="result-wait">
-            <h2>AI 纠正</h2>
+            <h2>逐字纠正</h2>
             <p>录完音后，这里会逐字告诉你哪里没读准、听起来像什么、嘴型该怎么改。</p>
             <ul className="legend">
               <li className="m-ok">读对</li>
               <li className="m-bad">读错</li>
               <li className="m-unsure">不确定</li>
+              <li className="m-miss">漏掉</li>
             </ul>
           </div>
-        ) : (
-          <>
-            <header>
-              <h2>{wrong.some((x) => x.mark === 'bad') ? '有一个音要改' : '咬字很准'}</h2>
-              <p className="score"><b>{right}</b> / {total} 个词读对<span className="tag">示例结果</span></p>
-            </header>
-            {wrong.map(({ w, i, mark }) => {
-              const h = w!.h![0]
-              return (
-                <article key={i} className={'fix m-' + mark}>
-                  <header>
-                    <b lang={LANG_TAG[track.lang]}>{w!.t}</b>
-                    <span>{mark === 'bad' ? <>听起来像 <em>{HEARD[h]}</em></> : '没听清，不算错'}</span>
-                  </header>
-                  <div className="sound">
-                    <Mouth sound={h} />
-                    <div>
-                      <b>{HARD[h].s} <code>{HARD[h].ipa}</code></b>
-                      <p>{HARD[h].tip}</p>
-                    </div>
-                  </div>
-                  <Btn icon="ear" onClick={() => speak(w!.t, track.lang, slow)}>听慢读</Btn>
-                </article>
-              )
-            })}
-            <footer className="row">
-              {stage === 'read' ? (
-                <Btn icon="mic" kind="main" onClick={() => (setStage('sing'), setPhase('idle'), setTries(0))}>去唱这一句</Btn>
-              ) : (
-                <Btn
-                  icon="check"
-                  kind="main"
-                  onClick={() => {
-                    if (!learned.includes(index)) useApp.getState().learn(id, index)
-                    go('practice/' + ((index + 1) % track.lines.length))
-                  }}
-                >
-                  学会了，下一句
-                </Btn>
-              )}
-            </footer>
-          </>
         )}
       </aside>
     </div>
+  )
+}
+
+interface ResultProps {
+  track: Track
+  line: Line
+  text: string
+  stage: Stage
+  take: Take | null
+  verdict: Verdict | null
+  why: string
+  slow: number
+  seg: boolean
+  index: number
+  again: () => void
+  sing: () => void
+  next: () => void
+}
+function Result({ track, line, text, stage, take, verdict, why, slow, seg, index, again, sing, next }: ResultProps) {
+  const { lang } = track
+  const [notes, setNotes] = useState<Coach | null>(null)
+  const [busy, setBusy] = useState(false)
+  const list = useProviders((s) => s.list)
+  const assign = useApp((s) => s.assign)
+  const teacher = list.find((p) => p.id === assign.explain) ?? list[0]
+  const wrong = verdict && !verdict.lost ? line.words.flatMap((w, i) => { const j = verdict.words[i]; return w && j && j.mark !== 'ok' ? [{ w, i, ...j }] : [] }) : []
+  const { ok, total, score } = verdict ? scoreOf(verdict) : { ok: 0, total: 0, score: 0 }
+  const bad = wrong.filter((x) => x.mark === 'bad').length
+  const missed = wrong.filter((x) => x.mark === 'miss').length
+  const ask = async () => {
+    setBusy(true)
+    const slips = wrong.map(({ w, mark, heard }): Slip => ({ t: w.t, r: w.r, mark: mark as Slip['mark'], heard: heard && [heard.t, heard.r].filter(Boolean).join(' ') }))
+    await native!.coach(teacher.id, lang, text, slips, stage === 'sing').then(setNotes, (e) => useApp.getState().say(e.message))
+    setBusy(false)
+  }
+  const compareRow = take && (
+    <div className="ab">
+      <Btn icon="play" onClick={() => void playUrl(take.url)}>我的录音</Btn>
+      {seg && <Btn icon="headphones" onClick={() => (hush(), void player.once(index, 1))}>原唱</Btn>}
+      <Btn icon="ear" onClick={() => void speak(text, lang, slow)}>慢读</Btn>
+    </div>
+  )
+  const foot = (
+    <footer className="row">
+      {stage === 'read' ? <Btn icon="mic" kind="main" onClick={sing}>去唱这一句</Btn> : <Btn icon="check" kind="main" onClick={next}>学会了，下一句</Btn>}
+      <Btn icon="undo" onClick={again}>再来一遍</Btn>
+    </footer>
+  )
+  if (!verdict)
+    return (
+      <>
+        <header>
+          <h2>{why ? '没有听写成功' : '听听哪里不一样'}</h2>
+          <p className="dim">{why || '轮流听自己的录音和示范，注意长音、停顿和收尾。选好听写的接口后，会逐字标出读错的地方。'}</p>
+        </header>
+        {compareRow}
+        {foot}
+      </>
+    )
+  return (
+    <>
+      <header>
+        <h2>{verdict.lost ? '没听出是这一句' : bad ? `有 ${bad} 个词要改` : missed ? `漏了 ${missed} 个词` : wrong.length ? '基本读准了' : '每个音都读准了'}</h2>
+        {verdict.lost ? (
+          <p className="dim">可能是周围太吵、声音太小，或者唱了别的句子。这次不算成绩。</p>
+        ) : (
+          <p className="score"><b>{score}</b>分 · {ok} / {total} 个词读对{!native && <span className="tag">示例结果</span>}</p>
+        )}
+      </header>
+      {compareRow}
+      {wrong.map(({ w, i, mark, heard, hard }) => {
+        const note = notes?.words.find((x) => x.t === w.t)
+        const h = hard.find((x) => HARD[x])
+        return (
+          <article key={i} className={'slip m-' + mark}>
+            <header>
+              <b lang={LANG_TAG[lang]}>{w.t}</b>
+              <span className="slip-r"><Reading text={w.r} lang={w.l ?? lang} /></span>
+              <Btn icon="ear" label={`听“${w.t}”的慢读`} onClick={() => void speak(lang === 'ja' ? (w.k ?? w.t) : w.t, w.l ?? lang, slow)} />
+            </header>
+            <p>
+              {mark === 'miss' ? '没有听到这个词' : heard ? <>{mark === 'bad' ? '听起来像' : '不确定，有点像'} <em lang={LANG_TAG[lang]}>{heard.t}</em>{heard.r && <> <Reading text={heard.r} lang={lang} /></>}</> : '没听清，不算错'}
+            </p>
+            {note ? (
+              <p className="slip-ai"><Icon n="spark" />{note.why}{note.how && <><br />{note.how}</>}</p>
+            ) : h && (
+              <div className="sound">
+                <Mouth sound={h} />
+                <div>
+                  <b>{HARD[h].s} <code>{HARD[h].ipa}</code></b>
+                  <p>{HARD[h].tip}</p>
+                </div>
+              </div>
+            )}
+          </article>
+        )
+      })}
+      {notes?.about && <p className="slip-about">{notes.about}<small>{notes.by}</small></p>}
+      {native && wrong.length > 0 && !notes && (teacher ? <Btn icon="spark" disabled={busy} onClick={() => void ask()}>{busy ? '正在讲解…' : '让 AI 讲怎么改'}</Btn> : null)}
+      {foot}
+    </>
   )
 }

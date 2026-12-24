@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { byline, native, trackById, useTrack } from '../catalog'
 import { LANG_NAME, LANG_TAG, timingOf } from '../data/songs'
 import { BGS, bgsOf, THEMES } from '../data/themes'
-import { embedded, go, lineAt, player, useApp, usePlayer, useRoute } from '../store'
+import { embedded, go, lineAt, player, shiftName, useApp, usePlayer, useRoute } from '../store'
 import { Words } from '../pages/Learn'
 import { nudge, startFollow, stopFollow, useFollow, useFollowed } from '../player'
 import { Btn, Dialog, FolderMenu, Heart, mmss, Pop, Seg, Slider, Switch } from './bits'
@@ -171,7 +171,7 @@ function FollowMenu() {
 }
 
 export function PlayerBar() {
-  const { trackId, playing, loading, rate, loop, volume, mode, tier } = usePlayer()
+  const { trackId, playing, loading, rate, key, loop, volume, mode, tier } = usePlayer()
   const active = usePlayer(lineAt)
   const { quality, desk } = useApp()
   const track = useTrack(trackId)
@@ -215,8 +215,8 @@ export function PlayerBar() {
         ) : (
           <>
             <Pop
-              width={250}
-              button={(open, toggle) => <Btn on={open || rate !== 1} kind="ghost" className="num" onClick={toggle}>{rate}×</Btn>}
+              width={270}
+              button={(open, toggle) => <Btn on={open || rate !== 1 || !!key} kind="ghost" className="num" onClick={toggle}>{rate}×{key ? ` ${key > 0 ? '升' : '降'}${Math.abs(key)}` : ''}</Btn>}
             >
               {() => (
                 <div className="menu pad">
@@ -224,6 +224,12 @@ export function PlayerBar() {
                   <Slider label="播放速度" min={0.5} max={1.5} step={0.05} value={rate} onChange={player.rate} />
                   <div className="chips">
                     {[0.5, 0.6, 0.75, 1, 1.25].map((r) => <Btn key={r} on={rate === r} onClick={() => player.rate(r)}>{r}×</Btn>)}
+                  </div>
+                  <p className="menu-title">升降调（速度不变）</p>
+                  <Slider label="升降调" min={-8} max={8} value={key} onChange={player.key} />
+                  <div className="chips">
+                    <Btn on={!key} onClick={() => player.key(0)}>原调</Btn>
+                    <span className="muted">{key ? shiftName(key) : '高了就往左，低了就往右'}</span>
                   </div>
                 </div>
               )}
@@ -248,9 +254,8 @@ export function PlayerBar() {
             </Pop>
           </>
         )}
-        {/* 桌面歌词和迷你播放器要做成独立窗口，在第 6 阶段接入电脑版 */}
-        {!native && <Btn icon="desk" on={desk} label="桌面歌词" onClick={() => set({ desk: !desk })} />}
-        {!native && <Btn icon="mini" label="迷你播放器" onClick={() => set({ mini: true })} />}
+        <Btn icon="desk" on={desk} label="桌面歌词" onClick={() => set({ desk: !desk })} />
+        <Btn icon="mini" label="迷你播放器" onClick={() => set({ mini: true })} />
       </div>
     </footer>
   )
@@ -334,7 +339,7 @@ export function ThemePanel() {
   )
 }
 
-/** 桌面歌词：样稿里可以在窗口内拖动，正式版会悬浮在所有窗口之上。 */
+/** 浏览器里的桌面歌词示意。电脑版是独立窗口，见 desk.ts。 */
 export function DeskLyric() {
   const track = trackById(usePlayer((s) => s.trackId))
   const active = usePlayer(lineAt)

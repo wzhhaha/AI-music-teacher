@@ -1,0 +1,28 @@
+/* 桌面歌词：背景透明，字要在任何桌面上都看得清 */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; }
+#desk { --size: 30px; --accent: #8fd0ff; position: relative; padding: 46px 28px 16px; border-radius: 18px; color: #fff; text-align: center; cursor: grab; font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif; transition: background 0.18s; }
+#desk:active { cursor: grabbing; }
+#desk.hot:not(.locked) { background: rgb(14 16 24 / 0.62); }
+#desk.locked { cursor: default; }
+
+.tools { position: absolute; top: 8px; left: 0; right: 0; display: flex; justify-content: center; gap: 4px; opacity: 0; pointer-events: none; transition: opacity 0.18s; }
+.hot .tools { opacity: 1; pointer-events: auto; }
+.tool { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 9px; background: none; color: #fff; cursor: pointer; }
+.tool:hover { background: rgb(255 255 255 / 0.18); }
+.tool svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.locked .tool { display: none; }
+.locked .tool:nth-child(6) { display: grid; background: rgb(14 16 24 / 0.7); }
+
+.text { filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.95)) drop-shadow(0 1px 3px rgb(0 0 0 / 0.75)); }
+.words { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; column-gap: 0.1em; row-gap: 0.12em; font-size: var(--size); }
+.words:lang(ja) { font-family: 'Segoe UI', 'Yu Gothic UI', 'Microsoft YaHei UI', sans-serif; }
+.words:lang(ko) { font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; }
+.gap { width: 0.32em; }
+/* 从左到右填色 */
+.w { --p: 0%; display: grid; justify-items: center; color: transparent; background: linear-gradient(90deg, var(--accent) var(--p), #fff var(--p)) text; }
+.r { font-size: calc(var(--rd, 0.62) * 1em); line-height: 1.3; font-weight: 600; padding: 0 0.12em; }
+.o { font-size: calc(var(--ko, 1) * 1em); line-height: 1.24; font-weight: 700; }
+.zh { margin-top: 4px; font-size: calc(var(--size) * var(--zr, 0.56)); font-weight: 600; line-height: 1.35; }
+.zh.only { font-size: calc(var(--size) * var(--zr, 0.56) * 1.4); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

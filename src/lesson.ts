@@ -3,8 +3,9 @@ import { create } from 'zustand'
 import { has, native, trackById, useCatalog } from './catalog'
 import type { Lesson, Meta, Version } from './core/lesson'
 import type { Fix, LyricLine, Lyrics } from './core/lyrics'
-import type { Lang, Line } from './core/words'
-import type { Job } from './lib/reading.worker'
+import type { Found } from './core/dict'
+import type { Lang, Line, Word } from './core/words'
+import type { Ask, Job } from './lib/reading.worker'
 import { useApp } from './store'
 
 type Words = Line['words']
@@ -24,13 +25,13 @@ export const metaOf = (id: string): Meta => {
 /* ---------- 注音 ---------- */
 let worker: Worker | null = null
 let turn = 0
-const waiting = new Map<number, { ok: (w: Words[]) => void; no: (e: Error) => void }>()
+const waiting = new Map<number, { ok: (x: any) => void; no: (e: Error) => void }>()
 function start() {
   const w = new Worker(new URL('./lib/reading.worker.ts', import.meta.url), { type: 'module' })
-  w.onmessage = ({ data }: MessageEvent<{ id: number; words?: Words[]; error?: string }>) => {
+  w.onmessage = ({ data }: MessageEvent<{ id: number; words?: Words[]; found?: Found | null; error?: string }>) => {
     const p = waiting.get(data.id)
     waiting.delete(data.id)
-    data.words ? p?.ok(data.words) : p?.no(new Error(data.error))
+    data.error ? p?.no(new Error(data.error)) : p?.ok(data.words ?? data.found)
   }
   w.onerror = (e) => {
     for (const p of waiting.values()) p.no(new Error(e.message || '注音程序没有启动'))
@@ -39,14 +40,19 @@ function start() {
   }
   return w
 }
-function readLines(lang: Lang, lines: string[], fixes: Record<string, Fix[]>): Promise<Words[]> {
+function send<T>(job: Omit<Job, 'id'> | Omit<Ask, 'id'>): Promise<T> {
   worker ??= start()
   const id = ++turn
   return new Promise((ok, no) => {
     waiting.set(id, { ok, no })
-    worker!.postMessage({ id, lang, lines, fixes } satisfies Job)
+    worker!.postMessage({ id, ...job })
   })
 }
+const readLines = (lang: Lang, lines: string[], fixes: Record<string, Fix[]>) => send<Words[]>({ lang, lines, fixes })
+/** 给任意一句话注音，跟唱比对用。 */
+export const readText = async (lang: Lang, text: string) => (await readLines(lang, [text], {}))[0]
+/** 离线词典里的意思，没有就是 null。 */
+export const lookup = (lang: Lang, { t, p, k }: Word) => send<Found | null>({ lang, word: { t, p, k } })
 /** 注音失败时至少把原文显示出来。 */
 const bare = (lines: LyricLine[]): Words[] => lines.map((l) => l.text.split(/(\s+)/).filter(Boolean).map((t) => (/^\s+$/.test(t) ? null : { t, r: '', m: '' })))
 

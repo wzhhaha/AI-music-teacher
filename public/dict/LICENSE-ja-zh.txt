@@ -1,0 +1,136 @@
+The data files in this package (@langle/ja-zh) are licensed under the
+Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+They are derived from:
+- Chinese Wiktionary (维基词典), Japanese entries (https://zh.wiktionary.org/), extracted by wiktextract and published by kaikki.org. By the contributors to the Chinese Wiktionary, listed in each page's history. License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+- English Wiktionary, translation tables (https://kaikki.org/dictionary/English/), extracted by wiktextract and published by kaikki.org. By the contributors to Wiktionary, listed in each page's history. License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+- Chinese Wiktionary (维基词典), Chinese entries' translation tables (https://zh.wiktionary.org/), extracted by wiktextract and published by kaikki.org. By the contributors to the Chinese Wiktionary, listed in each page's history. License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+- Chinese Open Wordnet (https://bond-lab.github.io/cow/), as packaged in the Open Multilingual Wordnet 1.4 (https://omwn.org/). By Francis Bond and Shan Wang. License: Chinese Open Wordnet license (WordNet-style) (https://bond-lab.github.io/cow/).
+- Japanese WordNet (https://bond-lab.github.io/wnja/), as packaged in the Open Multilingual Wordnet 1.4 (https://omwn.org/). By the National Institute of Information and Communications Technology (NICT): Hitoshi Isahara, Francis Bond, Kiyotaka Uchimoto, Masao Utiyama, Kyoko Kanzaki. License: Japanese WordNet license (WordNet-style) (https://bond-lab.github.io/wnja/).
+- Princeton WordNet 3.0 (https://wordnet.princeton.edu/), as packaged in the Open Multilingual Wordnet 1.4 (https://omwn.org/). By Princeton University (Christiane Fellbaum, ed., WordNet: An Electronic Lexical Database, MIT Press, 1998). License: WordNet 3.0 license (https://wordnet.princeton.edu/license-and-commercial-use).
+- JMdict (JMdict_e: the Japanese and English parts) (https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project). By the Electronic Dictionary Research and Development Group (EDRDG), Jim Breen and the JMdict contributors. License: CC BY-SA 4.0, under the EDRDG licence (https://www.edrdg.org/edrdg/licence.html).
+- OpenCC (Open Chinese Convert) 1.4.2, its Traditional → Simplified dictionaries (https://github.com/BYVoid/OpenCC). By Carbo Kuo (BYVoid) and the OpenCC contributors. License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+- AI-written meanings and sense order (https://github.com/stkhat/langle/tree/main/data/llm/ja-zh). By Claude (Anthropic), run for Langle. License: no third-party license (written by AI).
+
+Changes from the sources: entries were selected, filtered and reformatted, and traditional Chinese characters were converted to simplified ones; some meanings were written by AI, and AI put common words' senses in order and left out some wrong ones.
+
+-------------------------------------------------------------------------------
+
+Copyright: 2013, 2014 Francis Bond, Shan Wang
+
+Chinese Open WordNet
+
+This software and database is being provided to you, the LICENSEE
+under the following license.  By obtaining, using and/or copying this
+software and database, you agree that you have read, understood, and
+will comply with these terms and conditions:
+
+  Permission to use, copy, modify and distribute this software and
+  database and its documentation for any purpose and without fee or
+  royalty is hereby granted, provided that you agree to comply with
+  the following copyright notice and statements, including the
+  disclaimer, and that the same appear on ALL copies of the software,
+  database and documentation, including modifications that you make
+  for internal use or for distribution.
+
+Chinese Open Wordnet Copyright 2013,2014 by Francis Bond and Shan
+Wang.  All rights reserved.
+
+THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND WE MAKE NO
+REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED.  BY WAY OF EXAMPLE,
+BUT NOT LIMITATION, WE MAKE NO REPRESENTATIONS OR WARRANTIES OF
+MERCHANTABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE
+OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT INFRINGE
+ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+
+Title to copyright in this software, database and any associated
+documentation shall at all times remain with the copyright holders and
+LICENSEE agrees to preserve same.
+
+-------------------------------------------------------------------------------
+
+Copyright: 2009, 2010 NICT
+
+Japanese WordNet
+
+This software and database is being provided to you, the LICENSEE, by
+the National Institute of Information and Communications Technology
+under the following license.  By obtaining, using and/or copying this
+software and database, you agree that you have read, understood, and
+will comply with these terms and conditions:
+  
+  Permission to use, copy, modify and distribute this software and
+  database and its documentation for any purpose and without fee or
+  royalty is hereby granted, provided that you agree to comply with
+  the following copyright notice and statements, including the
+  disclaimer, and that the same appear on ALL copies of the software,
+  database and documentation, including modifications that you make
+  for internal use or for distribution.
+  
+Japanese WordNet Copyright 2009 by the National Institute of
+Information and Communications Technology (NICT).  All rights
+reserved.
+  
+THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND NICT MAKES NO
+REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED.  BY WAY OF EXAMPLE,
+BUT NOT LIMITATION, NICT MAKES NO REPRESENTATIONS OR WARRANTIES OF
+MERCHANTABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE
+OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT INFRINGE
+ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+  
+The name of the National Institute of Information and Communications
+Technology may not be used in advertising or publicity pertaining to
+distribution of the software and/or database.  Title to copyright in
+this software, database and any associated documentation shall at all
+times remain with National Institute of Information and Communications
+Technology and LICENSEE agrees to preserve same.
+
+-------------------------------------------------------------------------------
+
+WordNet Release 3.0
+
+This software and database is being provided to you, the LICENSEE, by
+Princeton University under the following license.  By obtaining, using
+and/or copying this software and database, you agree that you have
+read, understood, and will comply with these terms and conditions.:
+
+Permission to use, copy, modify and distribute this software and
+database and its documentation for any purpose and without fee or
+royalty is hereby granted, provided that you agree to comply with
+the following copyright notice and statements, including the disclaimer,
+and that the same appear on ALL copies of the software, database and
+documentation, including modifications that you make for internal
+use or for distribution.
+
+WordNet 3.0 Copyright 2006 by Princeton University.  All rights reserved.
+
+THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PRINCETON
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANT-
+ABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE
+OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT
+INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR
+OTHER RIGHTS.
+
+The name of Princeton University or Princeton may not be used in
+advertising or publicity pertaining to distribution of the software
+and/or database.  Title to copyright in this software, database and
+any associated documentation shall at all times remain with
+Princeton University and LICENSEE agrees to preserve same.
+
+-------------------------------------------------------------------------------
+
+JMdict (the Japanese-Multilingual Dictionary): JMdict_e, the file of 2026-12-06.
+
+This package uses the JMdict dictionary files. These files are the property of the
+Electronic Dictionary Research and Development Group (EDRDG), and are used in
+conformance with the Group's licence (https://www.edrdg.org/edrdg/licence.html).
+The EDRDG's home page: https://www.edrdg.org/. The JMdict project:
+https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project.
+
+Only JMdict's Japanese and English parts are used. The files are licensed under the
+Creative Commons Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0,
+https://creativecommons.org/licenses/by-sa/4.0/); the data derived from them here is
+under the same licence.

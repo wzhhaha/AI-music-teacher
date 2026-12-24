@@ -2,9 +2,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { native, sourceName } from '../catalog'
 import { VENDORS } from '../core/ai'
+import { brief, type Found } from '../core/dict'
 import type { Version } from '../core/lesson'
 import { LANG_NAME, LANG_TAG, timingOf, type Lang, type Track, type Word } from '../data/songs'
-import { explain, importLyricsFor, openLesson, patchLyrics, saveFix, translate, useJob, useStudy, change, viewVersion } from '../lesson'
+import { explain, importLyricsFor, lookup, openLesson, patchLyrics, saveFix, translate, useJob, useStudy, change, viewVersion } from '../lesson'
 import { player, segOf, useFollowed, usePlayer } from '../player'
 import { useApp, useProviders } from '../store'
 import { attempt, Btn, FolderMenu, Heart, Pop } from '../ui/bits'
@@ -229,19 +230,30 @@ export function VersionMenu({ track, mode, setMode }: { track: Track; mode: Mode
 
 /* ---------- 讲解卡片里的真实歌曲部分 ---------- */
 const TYPE: Partial<Record<Lang, [string, string]>> = { ja: ['填假名，按实际发音写', '例如 わたし'], ko: ['填韩文，按实际发音写', '例如 보미'], yue: ['填粤拼，字之间空一格', '例如 nei5 hou2'], en: ['填国际音标', '例如 laɪt'] }
-/** 词义：先用讲解里的，再用已经带的，都没有就查免费翻译。 */
+/** 词义：先用 AI 讲解里的，再查离线词典，都没有才用免费翻译。 */
 export function useMeaning(track: Track, word: Word) {
-  const [got, setGot] = useState<{ t: string; m?: string; bad?: boolean }>({ t: '' })
+  const [got, setGot] = useState<{ t: string; m?: string; found?: Found; bad?: boolean }>({ t: '' })
   const lang = word.l ?? track.lang
-  const need = !!track.real && !word.m && lang !== 'und'
+  const need = !!track.real && lang !== 'und'
+  const known = !!word.m
   useEffect(() => {
     if (!need) return
     let live = true
     setGot({ t: word.t })
-    native!.meaning(lang, word.t).then((m) => live && setGot({ t: word.t, m }), () => live && setGot({ t: word.t, bad: true }))
+    const put = (x: Partial<typeof got>) => live && setGot({ t: word.t, ...x })
+    lookup(lang, word)
+      .catch((e) => (console.error('查词典失败', e), null))
+      .then(async (found) => {
+        if (found) return put({ found })
+        if (known || !live) return
+        const m = await native?.meaning(lang, word.t).catch(() => '')
+        put(m ? { m } : { bad: true })
+      })
     return () => void (live = false)
-  }, [need, lang, word.t])
-  if (!need) return { text: word.m, from: '' }
+  }, [need, lang, word.t, known])
+  const found = got.t === word.t ? got.found : undefined
+  if (known || !need) return { text: word.m, from: '', found }
+  if (found) return { text: brief(found), from: 'dict', found }
   if (got.t !== word.t || (!got.m && !got.bad)) return { text: '正在查…', from: 'wait' }
   return got.m ? { text: got.m, from: 'free' } : { text: '没有查到意思', from: 'bad' }
 }

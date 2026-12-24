@@ -45,6 +45,8 @@ export function makeCovers(dir: string) {
 }
 export type Covers = ReturnType<typeof makeCovers>
 
+const open = { 'access-control-allow-origin': '*' } // 界面要读封面的颜色，升降调要读声音
+
 async function localAudio(path: string, range: string | null) {
   const { size } = await stat(path)
   const m = /^bytes=(\d*)-(\d*)$/.exec(range ?? '')
@@ -61,12 +63,13 @@ async function localAudio(path: string, range: string | null) {
       'content-type': MIME[extOf(path)] ?? 'application/octet-stream',
       'content-length': String(end - start + 1),
       'accept-ranges': 'bytes',
+      ...open,
       ...(m && { 'content-range': `bytes ${start}-${end}/${size}` }),
     },
   })
 }
 
-export function serve(ui: string, db: Db, lib: Library, covers: Covers) {
+export function serve(ui: string, db: Db, lib: Library, covers: Covers, speech: (name: string) => string) {
   protocol.handle('app', async (req) => {
     const path = decodeURIComponent(new URL(req.url).pathname)
     const file = normalize(join(ui, path === '/' ? 'index.html' : path))
@@ -77,7 +80,6 @@ export function serve(ui: string, db: Db, lib: Library, covers: Covers) {
   protocol.handle('media', async (req) => {
     const u = new URL(req.url)
     const id = decodeURIComponent(u.pathname.slice(1))
-    const open = { 'access-control-allow-origin': '*' } // 界面要读封面的颜色
     try {
       if (u.hostname === 'cover') {
         const file = covers.file(id)
@@ -92,6 +94,7 @@ export function serve(ui: string, db: Db, lib: Library, covers: Covers) {
         if (db.song(id) && !thumb) await writeFile(covers.file(id), data) // 只为收进音乐库的歌保存封面
         return new Response(data as BodyInit, { headers: { 'content-type': data[0] === 0xff ? 'image/jpeg' : (r.headers.get('content-type') ?? 'image/jpeg'), ...open } })
       }
+      if (u.hostname === 'speech') return new Response(await readFile(speech(id)), { headers: { 'content-type': 'audio/mpeg' } })
       if (u.hostname === 'song') {
         const tier = u.searchParams.get('tier') as Tier
         const range = req.headers.get('range')
@@ -100,7 +103,7 @@ export function serve(ui: string, db: Db, lib: Library, covers: Covers) {
         const src = lib.get(id)?.urls[tier]
         if (!src) return new Response(null, { status: 404 })
         const r = await net.fetch(src.url, { headers: range ? { range } : {}, signal: req.signal })
-        const headers = new Headers()
+        const headers = new Headers(open)
         for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) r.headers.get(k) && headers.set(k, r.headers.get(k)!)
         return new Response(r.body, { status: r.status, headers })
       }

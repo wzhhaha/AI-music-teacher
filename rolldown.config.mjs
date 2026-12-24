@@ -4,5 +4,6 @@ import { defineConfig } from 'rolldown'
 const common = { platform: 'node', external: ['electron'], tsconfig: 'electron/tsconfig.json' }
 export default defineConfig([
   { ...common, input: 'electron/main.ts', output: { dir: 'build', format: 'cjs', entryFileNames: 'main.cjs', chunkFileNames: '[name]-[hash].cjs', cleanDir: true } },
+  { ...common, input: 'electron/worker.ts', output: { file: 'build/worker.cjs', format: 'cjs' } },
   { ...common, input: 'electron/preload.ts', output: { file: 'build/preload.cjs', format: 'cjs' } },
 ])

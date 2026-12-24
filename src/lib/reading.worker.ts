@@ -1,7 +1,9 @@
 // 注音在后台线程里做：日语词典解压后约 90 MB，放在界面线程会卡住几百毫秒。
 import type { Fix } from '../core/lyrics'
+import type { Look } from '../core/dict'
 import { readLine, type Kit } from '../core/reading'
-import type { Lang } from '../core/words'
+import type { Tokenizer } from '../core/reading/ja'
+import type { Lang, Word } from '../core/words'
 
 export interface Job {
   id: number
@@ -9,7 +11,15 @@ export interface Job {
   lines: string[]
   fixes: Record<string, Fix[]>
 }
+/** 点一个词时查词典。 */
+export interface Ask {
+  id: number
+  lang: Lang
+  word: Pick<Word, 't' | 'p' | 'k'>
+}
 const kit: Kit = { read: {}, from: {} }
+const look: Partial<Record<Lang, Look>> = {}
+let tokenizer: Tokenizer
 
 async function unzip(name: string) {
   const r = await fetch(new URL('/dict/' + name, location.origin))
@@ -20,7 +30,8 @@ async function unzip(name: string) {
 const load: Partial<Record<Lang, () => Promise<void>>> = {
   async ja() {
     const [{ makeJa, jaFrom }, { loadTokenizer }] = await Promise.all([import('../core/reading/ja'), import('../core/reading/kuromoji')])
-    kit.read.ja = makeJa(await loadTokenizer(unzip))
+    tokenizer = await loadTokenizer(unzip)
+    kit.read.ja = makeJa(tokenizer)
     kit.from.ja = jaFrom
   },
   async ko() {
@@ -46,8 +57,21 @@ const need = (lang: Lang) => {
   return busy.get(lang)
 }
 
-onmessage = async ({ data: { id, lang, lines, fixes } }: MessageEvent<Job>) => {
+async function lookup({ lang, word }: Ask) {
+  if (!look[lang]) {
+    // 日语要先分词才能还原原形
+    const [m, raw] = await Promise.all([import('../core/dict'), unzip(lang + '.txt.gz'), lang === 'ja' && need('ja')])
+    const book = m.readBook(new TextDecoder().decode(raw))
+    look[lang] = lang === 'ja' ? m.makeLookJa(book, (t) => tokenizer.tokenize(t)) : lang === 'en' ? m.makeLookEn(book) : lang === 'yue' ? m.makeLookYue(book) : (await import('../core/dict/ko')).makeLookKo(book)
+  }
+  return look[lang]!(word)
+}
+
+onmessage = async ({ data }: MessageEvent<Job | Ask>) => {
+  const { id, lang } = data
   try {
+    if ('word' in data) return postMessage({ id, found: await lookup(data) })
+    const { lines, fixes } = data
     const all = lines.join('')
     const others: [Lang, RegExp][] = [['ja', /[\u3041-\u30fa]/], ['ko', /[\uac00-\ud7af]/], ['en', /\p{Script=Latin}/u]]
     await Promise.all([need(lang), ...others.filter(([l, re]) => l !== lang && re.test(all)).map(([l]) => need(l))])

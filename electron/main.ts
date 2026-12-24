@@ -1,18 +1,23 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, shell, type IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { isAbsolute, join, resolve } from 'node:path'
+import { rm } from 'node:fs/promises'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { ask, listModels, VENDORS, type Kind, type Provider } from '../src/core/ai'
-import { CALLS, type Calls, type Events } from '../src/core/api'
+import { CALLS, type Calls, type DeskDo, type DeskLine, type Events, type ShellState } from '../src/core/api'
 import { findSong, siteOf } from '../src/core/find'
+import { PACKS } from '../src/core/packs'
 import { score, tokens, type Found } from '../src/core/song'
 import { makeSources, type Json } from '../src/core/sources'
 import { openDb } from './db'
 import { lockedBy } from './files'
 import { makeLessons } from './lessons'
+import { makeSpeech } from './speech'
 import { makeLibrary } from './library'
 import { makeCovers, serve } from './media'
 import { makeFollower } from './nowplaying'
+import { makePacks } from './packs'
+import { makeShell } from './shell'
 
 const NAME = 'AI教唱'
 const APP_ID = 'ai-jiaochang'
@@ -22,11 +27,15 @@ app.setAppUserModelId(APP_ID)
 const testing = process.env.AIJC_TEST_DATA
 app.setPath('userData', testing ? resolve(testing) : join(app.getPath('appData'), NAME))
 if (testing) app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+// 窗口准备好之前是隐藏的，Chromium 会把隐藏窗口的进程设成最低优先级，电脑一忙就要等十几秒才打开
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
 
 if (!app.requestSingleInstanceLock()) app.quit()
 else void app.whenReady().then(main)
 
 async function main() {
+  // 覆盖安装时删不掉的旧文件，安装程序会挪到这里
+  if (app.isPackaged) setTimeout(() => void rm(join(dirname(process.execPath), '~old'), { recursive: true, force: true }).catch(() => {}), 20000)
   const data = app.getPath('userData')
   mkdirSync(data, { recursive: true })
   const db = openDb(join(data, 'library.db'))
@@ -48,7 +57,6 @@ async function main() {
   }
   const sources = makeSources(json)
   const lib = makeLibrary({ db, fetch: fetcher, emit, saveCover: covers.save, trash: (p) => shell.trashItem(p) })
-  serve(join(__dirname, '../dist'), db, lib, covers)
 
   const downloadDir = () => db.get('downloadDir', join(testing ? data : app.getPath('music'), NAME))
   const paths = () => ({ download: downloadDir(), dirs: lib.dirs() })
@@ -106,13 +114,23 @@ async function main() {
     if (!s) throw new Error('找不到这首歌，请重新搜索。')
     return s
   }
+  const provider = async (id: string) => {
+    const p = db.providers().find((x) => x.id === id)
+    if (!p) throw new Error('请先在设置里添加并选好 AI 接口。')
+    return { p, key: await unseal(id) }
+  }
+  const packs = makePacks({
+    dir: join(data, 'models'),
+    runtime: app.isPackaged ? join(process.resourcesPath, 'sherpa') : join(__dirname, '../node_modules/sherpa-onnx-win-x64'),
+    worker: join(__dirname, 'worker.cjs'),
+    fetch: ((url: string, init?: RequestInit) => fetcher(testing && process.env.AIJC_PACKS ? process.env.AIJC_PACKS + url.split('/').at(-1) : url, init)) as typeof fetch,
+    emit: (s) => emit('pack', s),
+    idle: testing && process.env.AIJC_IDLE ? +process.env.AIJC_IDLE : undefined,
+  })
+  const speech = makeSpeech({ dir: join(data, 'speech'), fetch: fetcher, provider, local: packs.hear })
+  serve(join(__dirname, '../dist'), db, lib, covers, speech.file)
   const lessons = makeLessons({
-    db, json, fetch: fetcher, emit,
-    async provider(id) {
-      const p = db.providers().find((x) => x.id === id)
-      if (!p) throw new Error('请先在设置里添加并选好 AI 接口。')
-      return { p, key: await unseal(id) }
-    },
+    db, json, fetch: fetcher, emit, provider,
     async pick() {
       const r = await dialog.showOpenDialog(win!, { title: '选择歌词文件', filters: [{ name: '歌词', extensions: ['lrc', 'txt'] }], properties: ['openFile'] })
       return r.canceled ? null : r.filePaths[0]
@@ -196,6 +214,18 @@ async function main() {
     },
 
     ...lessons,
+    ...speech.calls,
+
+    async getPack(id, fromFile) {
+      if (!fromFile) return packs.get(id).then(() => true)
+      const name = PACKS[id]?.url.split('/').at(-1)
+      const r = await dialog.showOpenDialog(win!, { title: `选择下载好的 ${name}`, defaultPath: app.getPath('downloads'), filters: [{ name: '模型压缩包', extensions: ['bz2'] }], properties: ['openFile'] })
+      if (r.canceled) return false
+      return packs.get(id, r.filePaths[0]).then(() => true)
+    },
+    stopPack: async (id) => packs.stop(id),
+    dropPack: (id) => packs.drop(id),
+    split: (left, right, skip, take) => packs.split(left, right, skip, take),
 
     async follow(on) {
       on ? follower.start() : follower.stop()
@@ -234,10 +264,10 @@ async function main() {
     }
   })
   ipcMain.on('boot', (e) => {
-    e.returnValue = ours(e) ? { state: db.state(), songs: db.songs().map(lib.view), providers: db.providers(), ...paths() } : null
+    e.returnValue = ours(e) ? { state: db.state(), songs: db.songs().map(lib.view), providers: db.providers(), packs: packs.list(), ...paths() } : null
   })
   ipcMain.on('save', (e, key: string, value: unknown) => {
-    if (ours(e) && /^[a-zA-Z]{1,24}$/.test(key) && !['dirs', 'downloadDir', 'window'].includes(key)) db.set(key, value)
+    if (ours(e) && /^[a-zA-Z]{1,24}$/.test(key) && !['dirs', 'downloadDir', 'window', 'deskAt', 'miniAt'].includes(key)) db.set(key, value)
   })
   ipcMain.on('tone', (e, tone: string) => {
     if (ours(e)) win?.setTitleBarOverlay({ color: '#00000000', symbolColor: tone === 'dark' ? '#ffffff' : '#1d1d1f', height: 44 })
@@ -245,6 +275,7 @@ async function main() {
 
   Menu.setApplicationMenu(null)
   const box = db.get<Electron.Rectangle | null>('window', null)
+  const web = { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, devTools: !app.isPackaged }
   win = new BrowserWindow({
     ...(box ?? { width: 1320, height: 860 }),
     minWidth: 960,
@@ -254,24 +285,39 @@ async function main() {
     backgroundColor: '#0f1014',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: '#888888', height: 44 },
-    webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !testing, devTools: !app.isPackaged },
+    webPreferences: { ...web, backgroundThrottling: !testing || !!process.env.AIJC_THROTTLE },
   })
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  const frame = makeShell({ win, db, web, icons: join(__dirname, '../dist/shell'), name: NAME, cmd: (c) => emit('cmd', c) })
+  ipcMain.on('shell', (e, s: ShellState) => ours(e) && frame.update(s))
+  ipcMain.on('desk', (e, line: DeskLine) => ours(e) && frame.line(line))
+  ipcMain.on('deskDo', (e, what: DeskDo) => ours(e) && frame.act(what))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
-  win.webContents.session.setPermissionRequestHandler((_w, _p, done) => done(false))
+  // 只给自己的界面用麦克风，别的权限一律不给
+  const { session } = win.webContents
+  const own = (url?: string) => !!url && new URL(url).protocol === 'app:'
+  session.setPermissionRequestHandler((_w, what, done, d) => done(what === 'media' && own(d.requestingUrl) && ((d as Electron.MediaAccessPermissionRequest).mediaTypes ?? []).every((t) => t === 'audio')))
+  session.setPermissionCheckHandler((_w, what, origin, d) => what === 'media' && own(origin) && d.mediaType !== 'video')
   win.webContents.on('before-input-event', (_e, k) => {
     if (k.type === 'keyDown' && k.key === 'F12' && !app.isPackaged) win?.webContents.toggleDevTools()
   })
-  const reveal = () => win && !win.isDestroyed() && !process.env.AIJC_HIDDEN && !win.isVisible() && win.show()
+  let shown = false // 只显示一次：下面两处都会触发，用户刚缩到托盘的窗口不能再弹出来
+  const reveal = () => {
+    if (shown || !win || win.isDestroyed() || process.env.AIJC_HIDDEN) return
+    shown = true
+    win.show()
+  }
   win.once('ready-to-show', reveal)
   setTimeout(reveal, 1500) // 有的电脑要好几秒才画出界面，先把窗口显示出来
-  win.on('close', () => win && !win.isMaximized() && db.set('window', win.getBounds()))
-  win.on('closed', () => (win = null))
-  app.on('second-instance', () => win && (win.isMinimized() && win.restore(), win.focus()))
+  win.on('close', (e) => {
+    if (!frame.closing(e) && win) db.set('window', frame.box())
+  })
+  win.on('closed', () => (frame.end(), (win = null)))
+  app.on('second-instance', () => frame.show())
   app.on('window-all-closed', () => app.quit())
   app.on('will-quit', () => {
     follower.stop()
     lib.stop()
+    void packs.sleep()
     db.close()
     // 有的电脑上 Windows 要几十秒才收走旧进程。先放开“只能开一个”的锁，马上重开才不会失败
     app.releaseSingleInstanceLock()

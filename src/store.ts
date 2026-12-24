@@ -3,10 +3,12 @@ import { persist, type PersistStorage } from 'zustand/middleware'
 import { has, keep, native, trackById } from './catalog'
 import type { Provider } from './core/ai'
 import type { ImportItem } from './core/api'
-import { timingOf, TRACKS, type Lang, LANG_TAG, LANG_NAME } from './data/songs'
+import type { PackId, PackState } from './core/packs'
+import { fitSong, fitTo, type Range, type Tone } from './core/pitch'
+import { timingOf, TRACKS, type Lang } from './data/songs'
 import type { ThemeId } from './data/themes'
 import { bgsOf } from './data/themes'
-import { melodyOf, voiceUrl } from './lib/synth'
+import { melodyOf } from './lib/synth'
 import { player, usePlayer, type Player } from './player'
 
 export { player, usePlayer }
@@ -21,6 +23,9 @@ export const providerName = (id: string) => PROVIDERS.find((p) => p.id === id)?.
 /** 电脑版：用户添加的真实接口，不含 Key。 */
 export const useProviders = create<{ list: Provider[] }>(() => ({ list: native?.boot.providers ?? [] }))
 native?.on('providers', (list) => useProviders.setState({ list }))
+/** 本机模型的下载状态。 */
+export const usePacks = create<Record<PackId, PackState>>(() => Object.fromEntries((native?.boot.packs ?? []).map((p) => [p.id, p])) as Record<PackId, PackState>)
+native?.on('pack', (p) => usePacks.setState({ [p.id]: p }))
 export const usePaths = create(() => ({ download: native?.boot.download ?? '', dirs: native?.boot.dirs ?? [] }))
 native?.on('paths', (p) => usePaths.setState(p))
 
@@ -39,15 +44,6 @@ export interface Vocab {
   line: number
   level: number // 0 新词 → 3 已记住
 }
-/** 用户的音域（MIDI 音高）：极限和唱得舒服的范围。 */
-export interface Voice {
-  low: number
-  high: number
-  easyLow: number
-  easyHigh: number
-}
-export const SAMPLE_VOICE: Voice = { low: 50, high: 73, easyLow: 53, easyHigh: 69 }
-
 export type Layer = 'reading' | 'original' | 'zh' | 'hard' | 'kana'
 
 interface Data {
@@ -58,7 +54,10 @@ interface Data {
   dim: number
   fx: boolean
   rotate: number // 分钟，0 = 不轮换
+  /** 歌词页三行字各自的像素大小 */
   lyricSize: number
+  readSize: number
+  zhSize: number
   layers: Record<Layer, boolean>
   liked: string[]
   downloaded: string[]
@@ -70,7 +69,32 @@ interface Data {
   quality: string
   tts: 'auto' | 'system' | 'cloud'
   align: Record<string, number> // 跟随播放时，每个播放器手动对齐的秒数
-  voice: Voice | null
+  range: Range | null // 测出来的音域
+  sung: Record<string, Tone[]> // 每首歌试唱出来的音，已经换算回原调
+  melody: Record<string, Tone[]> // 从歌里分析出来的原唱旋律
+  packOff: Partial<Record<PackId, boolean>> // 下载了但先不用的本机模型
+  keys: Record<string, number> // 每首歌升降几个半音
+  takes: Record<string, Record<string, Score>> // 歌 → 原句 → 跟唱成绩
+  often: Record<string, Slip> // 常错的音
+  models: Record<string, string> // 语音功能改用的模型：“hear|接口编号” → 模型名
+  mic: string // 选用的麦克风，空 = 系统默认
+  along: boolean // 唱的时候放着原唱
+  desk: boolean // 桌面歌词
+  deskLock: boolean
+  deskSize: number
+  toTray: boolean // 点关闭时缩到托盘继续播放
+  phones: boolean // 戴着耳机。没戴时要消掉音箱里的歌声，录到的声音会差一些
+}
+/** 一句的跟唱成绩。按原句保存，换歌词版本也还在。 */
+export interface Score {
+  best: number
+  last: number
+  n: number
+}
+export interface Slip {
+  n: number // 错过几次
+  id: string // 最近一次错在哪首歌的哪一句
+  text: string
 }
 interface Ui {
   toast: { id: number; text: string } | null
@@ -80,7 +104,6 @@ interface Ui {
   themeOpen: boolean
   phone: boolean
   mini: boolean
-  desk: boolean
   query: string
 }
 interface Actions {
@@ -99,7 +122,7 @@ interface Actions {
 
 /** 电脑版：每个字段在数据库里各占一行，只写有变化的。启动时同步读出，界面不会先闪一下默认主题。 */
 function rowStorage(): PersistStorage<unknown> {
-  const { dirs, downloadDir, window: _, session, ...saved } = native!.boot.state
+  const { dirs, downloadDir, window: _, deskAt, miniAt, session, ...saved } = native!.boot.state
   let last: Record<string, unknown> = saved
   return {
     getItem: () => ({ state: saved, version: 0 }),
@@ -112,6 +135,7 @@ function rowStorage(): PersistStorage<unknown> {
   }
 }
 
+export const SIZES = { readSize: 21, lyricSize: 34, zhSize: 19 }
 export const embedded = new URLSearchParams(location.search).has('embed')
 
 export const useApp = create<Data & Ui & Actions>()(
@@ -124,7 +148,7 @@ export const useApp = create<Data & Ui & Actions>()(
       dim: 50,
       fx: true,
       rotate: 0,
-      lyricSize: 34,
+      ...SIZES,
       layers: { reading: true, original: true, zh: true, hard: true, kana: false },
       liked: native ? [] : ['ja1', 'yue1'],
       downloaded: native ? [] : ['ja1', 'ko1'],
@@ -143,8 +167,22 @@ export const useApp = create<Data & Ui & Actions>()(
       assign: { translate: native ? 'free' : 'a', explain: native ? '' : 'a', find: native ? '' : 'b', listen: 'local', speak: 'auto', sing: 'local' },
       quality: 'high',
       tts: 'auto',
-      voice: null,
+      range: null,
+      sung: {},
+      melody: {},
+      packOff: {},
+      keys: {},
       align: {},
+      takes: {},
+      often: {},
+      models: {},
+      mic: '',
+      along: false,
+      phones: true,
+      desk: false,
+      deskLock: false,
+      deskSize: 30,
+      toTray: false,
 
       toast: null,
       modal: null,
@@ -153,7 +191,6 @@ export const useApp = create<Data & Ui & Actions>()(
       themeOpen: false,
       phone: false,
       mini: false,
-      desk: false,
       query: '',
 
       set: (p) => set(p),
@@ -199,7 +236,7 @@ export const useApp = create<Data & Ui & Actions>()(
     }),
     {
       name: 'music-teacher-demo',
-      partialize: ({ toast, modal, imports, importing, themeOpen, phone, mini, desk, query, ...rest }) => rest,
+      partialize: ({ toast, modal, imports, importing, themeOpen, phone, mini, query, ...rest }) => rest,
       ...(native && { storage: rowStorage() }),
     },
   ),
@@ -246,55 +283,31 @@ export const inLibrary = (id: string, s: { liked: string[]; folders: Folder[] })
   return has(id) && (!!song?.have?.length || song?.source === 'import' || s.liked.includes(id) || s.folders.some((f) => f.tracks.includes(id)))
 }
 
-/* ---------- 我的声音 ---------- */
-const vox = new Audio()
-export const useVox = create<{ on: boolean; time: number }>(() => ({ on: false, time: 0 }))
-vox.addEventListener('ended', () => useVox.setState({ on: false }))
-let turn = 0 // 每次开始或停止都加一，生成期间被打断的试唱不会再响
-export function stopMine() {
-  turn++
-  vox.pause()
-  useVox.setState({ on: false })
+/* ---------- 音域和选调 ---------- */
+export const lengthOf = (t: Tone[]) => t.reduce((s, x) => s + x[1], 0)
+export const ENOUGH = 6 // 至少唱出这么多秒的音，建议才靠得住
+/** 原唱的旋律：从歌里分析出来的，示例歌曲自带。 */
+export const songTones = (id: string, melody: Record<string, Tone[]>): Tone[] => (trackById(id).real ? (melody[id] ?? []) : melodyOf(trackById(id)).map((n) => [n.at, n.len, n.midi]))
+/** 用哪一份来判断：自己唱够了就用自己的，最能说明实际唱多高；否则用原唱的。 */
+export function tonesOf(id: string, { sung, melody }: { sung: Record<string, Tone[]>; melody: Record<string, Tone[]> }, want?: 'song' | 'mine') {
+  const [mine, song] = [sung[id] ?? [], songTones(id, melody)]
+  const from = !mine.length ? 'song' : !song.length ? 'mine' : (want ?? (lengthOf(mine) >= ENOUGH ? 'mine' : 'song'))
+  return { from, tones: from === 'mine' ? mine : song, both: !!mine.length && !!song.length } as const
 }
-/** 用“我的声音”唱一句。样稿里是示例音色，升降调是真实的。 */
-export async function singMine(line: number, shift: number) {
-  player.pause()
-  stopMine()
-  const mine = turn
-  const track = trackById(usePlayer.getState().trackId)
-  const { start } = timingOf(track).lines[line]
-  const url = await voiceUrl(track, line, shift)
-  if (mine !== turn) return
-  vox.src = url
-  vox.volume = usePlayer.getState().volume
-  try {
-    await vox.play()
-  } catch {
-    return // 刚要播就被停掉了
-  }
-  if (mine !== turn) return vox.pause()
-  useVox.setState({ on: true, time: start })
-  const step = () => {
-    if (mine !== turn || !useVox.getState().on) return
-    useVox.setState({ time: start + vox.currentTime })
-    requestAnimationFrame(step)
-  }
-  step()
+/** 换算到适合自己的八度以后的结果。自己唱的已经是真实高度，不用换。 */
+export const judge = ({ from, tones }: { from: 'song' | 'mine'; tones: Tone[] }, range: Range) => {
+  if (from === 'song') return fitSong(tones, range)
+  const f = fitTo(tones, range)
+  return f && { ...f, octave: 0 }
 }
-
-/** 找出改动最小、又能让整首歌落在舒适音区里的升降调。 */
-export function fitOf(id: string, v: Voice) {
-  const notes = melodyOf(trackById(id)).map((n) => n.midi)
-  const low = Math.min(...notes)
-  const high = Math.max(...notes)
-  const hard = (shift: number) => notes.filter((n) => n + shift > v.easyHigh || n + shift < v.easyLow).length
-  let best = 0
-  for (let s = 1; s <= 8; s++) for (const d of [-s, s]) if (hard(d) < hard(best)) best = d
-  const level = !hard(0) ? 'good' : low < v.low || high > v.high ? 'far' : 'ok'
-  return { low, high, best, level: level as 'good' | 'ok' | 'far', hard, total: notes.length }
+/** 本机模型能不能用：下载好了，而且没有停用。 */
+export const packOn = (id: PackId) => usePacks.getState()[id]?.step === 'ready' && !useApp.getState().packOff[id]
+export const usePackOn = (id: PackId) => {
+  const ready = usePacks((s) => s[id]?.step === 'ready')
+  return !useApp((s) => s.packOff[id]) && ready
 }
 const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
-export const noteName = (midi: number) => NAMES[midi % 12] + (Math.floor(midi / 12) - 1)
+export const noteName = (midi: number) => NAMES[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1)
 export const shiftName = (n: number) => (n ? `${n < 0 ? '降' : '升'} ${Math.abs(n)} 个半音` : '原调')
 
 /** 当前唱到第几句；还没开始时返回 0。 */
@@ -305,24 +318,5 @@ export const lineAt = (s: Player) => {
   return i
 }
 
-/** 用系统语音慢读；没有对应语言的声音时给出提示。 */
-export function speak(text: string, lang: Lang, rate = 0.6) {
-  const tag = LANG_TAG[lang]
-  const base = tag.split('-')[0]
-  const voices = speechSynthesis.getVoices()
-  const voice = lang === 'yue' ? voices.find((v) => v.lang.replace('_', '-') === 'zh-HK') : voices.find((v) => v.lang.startsWith(base))
-  if (!voice) {
-    useApp.getState().say(`这台设备还没有${LANG_NAME[lang]}语音。可以在系统设置里添加语音包，或在设置里填写云端语音。`)
-    return
-  }
-  player.pause()
-  const u = new SpeechSynthesisUtterance(text)
-  u.voice = voice
-  u.lang = voice.lang
-  u.rate = rate
-  speechSynthesis.cancel()
-  speechSynthesis.speak(u)
-}
-
 // 开发模式下暴露状态，方便自动截图检查
-if (import.meta.env.DEV) Object.assign(window, { S: { useApp, usePlayer, player, useVox, fitOf, SAMPLE_VOICE, voiceUrl, melodyOf, trackById, timingOf } })
+if (import.meta.env.DEV) Object.assign(window, { S: { useApp, usePlayer, player, tonesOf, melodyOf, trackById, timingOf } })

@@ -11,6 +11,7 @@ import './styles/lol.css'
 import './styles/genshin.css'
 import './styles/mobile.css'
 import './store'
+import './shell'
 import { App } from './App'
 
 if (window.native) document.documentElement.classList.add('native')

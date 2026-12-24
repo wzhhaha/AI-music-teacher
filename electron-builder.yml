@@ -9,6 +9,9 @@ files:
   - package.json
   - '!node_modules/**' # 用到的库都已经打包进 build 和 dist
 asar: true
+extraResources: # 本机模型用的运行库。模型本身不放进安装包，由用户在设置里决定要不要下载
+  - { from: node_modules/sherpa-onnx-win-x64, to: sherpa, filter: ['*.node', '*.dll'] }
+  - { from: tools/licenses, to: sherpa }
 electronDist: node_modules/electron/dist # 用已经装好的 Electron，不再下载一遍
 electronLanguages: [zh-CN, en-US] # 其他语言包用不到，去掉能省几十 MB
 npmRebuild: false
@@ -17,11 +20,14 @@ win:
   target: [nsis]
   signAndEditExecutable: true
 nsis:
-  # 双击一次就装好，并自动打开。装在当前用户的目录里，不需要管理员权限
-  oneClick: true
+  # 安装向导：检测旧版本、选路径、选桌面快捷方式，页面写在 installer.nsh 里
+  oneClick: false
   perMachine: false
+  include: tools/installer/installer.nsh
+  installerHeader: tools/installer/header.bmp
+  installerSidebar: tools/installer/sidebar.bmp
   artifactName: AI教唱 安装包.exe
-  createDesktopShortcut: always
+  createDesktopShortcut: false # 由安装向导里的勾选决定
   createStartMenuShortcut: true
   shortcutName: AI教唱
   installerIcon: assets/icon.ico

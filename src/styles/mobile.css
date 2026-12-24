@@ -36,7 +36,7 @@
   .song-acts { width: 100%; }
   .song-acts .btn-plain, .song-acts .btn-main { flex: 1; }
   .song-acts > .pop-anchor:nth-last-child(-n + 2) { flex: 1; display: flex; }
-  .lyr-scroll { --lyr: 25px !important; }
+  .lyr-scroll { --lyr: calc(25px * var(--ko, 1)) !important; }
   .line { padding-right: 6px; }
   .hints { margin-right: 0; }
   .line-acts { position: static; opacity: 1; width: fit-content; margin-top: 10px; background: none !important; box-shadow: none !important; }
@@ -53,7 +53,7 @@
   .lines-nav li button { min-height: 40px; padding: 4px; }
   .pip { width: 32px; height: 32px; font-size: 14px; }
   .stage { gap: 20px; overflow: visible; }
-  .stage-line { --lyr: 27px; }
+  .stage-line { --lyr: calc(27px * var(--ko, 1)); }
 
   .page { padding: 4px 16px 28px; gap: 16px; }
   .page-head h1 { font-size: 25px; }
@@ -87,7 +87,11 @@
   .set { padding: 16px; }
   .set-row { flex-wrap: wrap; gap: 8px 12px; padding: 6px 0; }
   .set-row > span { min-width: 60%; }
-  .set-ctl { margin-left: 32px; }
+  .set-ctl { margin-left: 32px; flex-wrap: wrap; max-width: calc(100% - 32px); }
+  .settings, .set { grid-template-columns: minmax(0, 1fr); }
+  .set > *, .settings > * { min-width: 0; }
+  .set-row small { overflow-wrap: anywhere; }
+  .set-row > .switch-row { min-width: 0; flex-basis: calc(100% - 40px); }
   .providers .tag { display: none; }
   .veil { padding: 0; place-items: end stretch; }
   .veil .dialog { width: 100%; max-height: 88vh; border-radius: 22px 22px 0 0; }
@@ -101,7 +105,9 @@
   [data-theme='qq'] .line.active .words { font-size: calc(var(--lyr) * 0.9); }
   .me-links button:first-child { grid-column: 1 / -1; }
 
-  .vsteps { padding: 4px 16px; }
+  .measure { padding: 18px 16px; gap: 20px; }
+  .tips { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .measure .btn-main { width: 100%; justify-content: center; }
   .vside { grid-template-columns: minmax(0, 1fr); }
   .vmain, .vside > .panel { padding: 16px; }
   .vhead { flex-wrap: wrap; }

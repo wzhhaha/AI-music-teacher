@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { byline, has, native, trackById, useCatalog } from '../catalog'
+import { brief } from '../core/dict'
 import { HARD, LANG_NAME, LANG_TAG, READING_NAME, TRACKS, type Lang } from '../data/songs'
-import { openLesson } from '../lesson'
-import { go, inLibrary, player, speak, useApp, usePlayer, useRoute } from '../store'
+import { lookup, openLesson } from '../lesson'
+import { go, inLibrary, player, useApp, usePlayer, useRoute, type Slip } from '../store'
+import { speak, textOfLine } from '../speech'
 import { Btn, Heart, MoreMenu, Seg, TrackRow } from '../ui/bits'
 import { Cover } from '../ui/Cover'
 import { Icon } from '../ui/Icon'
@@ -219,6 +221,13 @@ export function VocabPage() {
   const [skip, setSkip] = useState(0)
   const due = vocab.filter((v) => v.level < 3)
   const card = due.length ? due[skip % due.length] : null
+  // 以前没查到意思的词，用离线词典补上
+  useEffect(() => {
+    for (const v of vocab.filter((x) => !x.m && x.lang !== 'und'))
+      void lookup(v.lang, { t: v.t, r: v.r, m: '' }).then((found) => {
+        if (found) useApp.setState((s) => ({ vocab: s.vocab.map((x) => (x.key === v.key && !x.m ? { ...x, m: brief(found) } : x)) }))
+      }, () => {})
+  }, [vocab.length])
   const grade = (d: number) => {
     const { set } = useApp.getState()
     set({ vocab: vocab.map((v) => (v.key === card!.key ? { ...v, level: Math.max(0, Math.min(3, d < 0 ? 0 : v.level + d)) } : v)) })
@@ -240,7 +249,7 @@ export function VocabPage() {
             <Btn onClick={() => grade(-1)}>忘了</Btn>
             <Btn onClick={() => grade(1)}>有点模糊</Btn>
             <Btn kind="main" onClick={() => grade(2)}>记得</Btn>
-            <Btn icon="ear" label="听慢读" onClick={() => speak(card.t, card.lang)} />
+            <Btn icon="ear" label="听慢读" onClick={() => void speak(card.t, card.lang)} />
           </div>
         </section>
       ) : (
@@ -269,41 +278,48 @@ export function VocabPage() {
   )
 }
 
-const OFTEN = [['tsu', 5, 'ja1', 4], ['eo', 4, 'ko1', 2], ['th', 3, 'en1', 2], ['ng', 2, 'yue1', 2]] as const
+const OFTEN: [string, Slip][] = [['tsu', 5, 'ja1', 4], ['eo', 4, 'ko1', 2], ['th', 3, 'en1', 2], ['ng', 2, 'yue1', 2]].map(([h, n, id, line]) => [h as string, { n: n as number, id: id as string, text: textOfLine(id as string, line as number) }])
 export function ProgressPage() {
-  const learned = useApp((s) => s.learned)
-  const mine = Object.keys(learned).filter((id) => learned[id].length && has(id) && trackById(id).real)
+  const { learned, takes, often } = useApp()
+  const ids = [...new Set([...Object.keys(learned).filter((id) => learned[id].length), ...Object.keys(takes)])]
+  const mine = ids.filter((id) => has(id) && trackById(id).real)
   useCatalog((s) => s.sheets) // 歌词读出来后刷新总句数
   useEffect(() => mine.slice(0, 30).forEach((id) => void openLesson(id)), [])
   const total = Object.values(learned).reduce((a, b) => a + b.length, 0)
+  const scores = Object.values(takes).flatMap((t) => Object.values(t))
+  const slips = (native ? Object.entries(often) : OFTEN).filter(([h]) => HARD[h]).sort((a, b) => b[1].n - a[1].n).slice(0, 8)
+  const lineOf = (id: string, text: string) => trackById(id).lines.findIndex((_, i) => (trackById(id).sync?.times[i]?.text ?? textOfLine(id, i)) === text)
   return (
     <div className="page">
-      <header className="page-head"><h1>学习进度</h1><p>一共学会 {total} 句</p></header>
+      <header className="page-head"><h1>学习进度</h1><p>一共学会 {total} 句{scores.length > 0 && `，跟唱练过 ${scores.reduce((a, s) => a + s.n, 0)} 次`}</p></header>
       <ul className="prog panel">
-        {[...mine.map(trackById), ...TRACKS.filter((t) => t.lines.length)].map((t) => (
-          <li key={t.id}>
-            <Cover track={t} />
-            <div>
-              <b lang={LANG_TAG[t.lang]}>{t.title}</b>
-              <small>{t.real ? t.artist : t.zh} · {LANG_NAME[t.lang] && `${LANG_NAME[t.lang]}（${READING_NAME[t.lang]}）`}</small>
-            </div>
-            <LineDots id={t.id} />
-            <span className="prog-n">{learned[t.id]?.length ?? 0} / {t.lines.length || '…'}</span>
-            <Btn icon="right" label={`继续学《${t.title}》`} onClick={() => (void player.load(t.id), go('learn'))} />
-          </li>
-        ))}
+        {[...mine.map(trackById), ...TRACKS.filter((t) => t.lines.length)].map((t) => {
+          const list = Object.values(takes[t.id] ?? {})
+          return (
+            <li key={t.id}>
+              <Cover track={t} />
+              <div>
+                <b lang={LANG_TAG[t.lang]}>{t.title}</b>
+                <small>{t.real ? t.artist : t.zh}{LANG_NAME[t.lang] && ` · ${LANG_NAME[t.lang]}`}{list.length > 0 && ` · 跟唱平均 ${Math.round(list.reduce((a, s) => a + s.best, 0) / list.length)} 分（${list.length} 句）`}</small>
+              </div>
+              <LineDots id={t.id} />
+              <span className="prog-n">{learned[t.id]?.length ?? 0} / {t.lines.length || '…'}</span>
+              <Btn icon="right" label={`继续学《${t.title}》`} onClick={() => (void player.load(t.id), go('learn'))} />
+            </li>
+          )
+        })}
       </ul>
-      {!native && (
+      {slips.length > 0 && (
         <>
-          <header className="page-head"><h2>常错的音</h2><p>示例数据</p></header>
+          <header className="page-head"><h2>常错的音</h2><p>{native ? '来自跟唱的比对结果' : '示例数据'}</p></header>
           <ul className="often">
-            {OFTEN.map(([h, n, id, line]) => (
+            {slips.map(([h, { n, id, text }]) => (
               <li key={h} className="panel">
                 <b>{HARD[h].s}</b><code>{HARD[h].ipa}</code>
                 <p>{HARD[h].tip}</p>
                 <footer>
                   <small>错过 {n} 次</small>
-                  <Btn icon="mic" onClick={() => (void player.load(id), go('practice/' + line))}>练这一句</Btn>
+                  {has(id) && <Btn icon="mic" onClick={() => void Promise.all([player.load(id), openLesson(id)]).then(() => go('practice/' + Math.max(0, lineOf(id, text))))}>练这一句</Btn>}
                 </footer>
               </li>
             ))}

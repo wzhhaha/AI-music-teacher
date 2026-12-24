@@ -1,9 +1,11 @@
 // 界面和主程序之间的约定。界面只能调用这里列出的功能。
 import type { Kind, ModelList, Provider } from './ai'
+import type { Coach, Slip } from './coach'
 import type { FindResult } from './find'
 import type { Lesson, Meta, Row, Version } from './lesson'
 import type { LyricHit } from './lyrics'
 import type { Song, Tier } from './song'
+import type { Frames, PackId, PackState } from './packs'
 import type { OnlineSource } from './sources'
 import type { Lang } from './words'
 
@@ -35,6 +37,7 @@ export interface Boot extends Paths {
   state: Record<string, unknown> // 收藏、设置等
   songs: Song[]
   providers: Provider[]
+  packs: PackState[]
 }
 
 export interface Calls {
@@ -74,6 +77,20 @@ export interface Calls {
   /** 没有 AI 接口时，用免费机器翻译查一个词。 */
   meaning(lang: Lang, word: string): Promise<string>
 
+  /** 听写一句录音。by 是 'local' 时在这台电脑上听，否则录音会发给选中的接口。model 为空时用默认的。 */
+  hear(by: string, model: string, lang: Lang, wav: Uint8Array): Promise<string>
+  /** 朗读一句，返回能播放的地址。读过的会存下来。 */
+  say(by: string, model: string, lang: Lang, text: string): Promise<string>
+  coach(by: string, lang: Lang, text: string, slips: Slip[], sing: boolean): Promise<Coach>
+
+  /** 下载本机模型，装好才返回。fromFile 是让用户选一个自己下载好的文件；没选就返回 false。 */
+  getPack(id: PackId, fromFile: boolean): Promise<boolean>
+  /** 停止下载，并马上释放内存。 */
+  stopPack(id: PackId): Promise<void>
+  dropPack(id: PackId): Promise<void>
+  /** 从 44.1 kHz 的一段歌里分出人声，听它的音高。前 skip 秒只是上文，结果从那里开始，共 take 秒。 */
+  split(left: Float32Array, right: Float32Array, skip: number, take: number): Promise<Frames>
+
   follow(on: boolean): Promise<void>
   /** 跟随播放时补齐封面和时长。 */
   lookup(title: string, artist: string): Promise<{ dur: number; art: boolean } | null>
@@ -85,7 +102,7 @@ export interface Calls {
 export const CALLS = [
   'search', 'trending', 'keep', 'download', 'cancel', 'forget', 'reveal', 'pick', 'importPaths', 'addDir', 'removeDir', 'setDownloadDir',
   'saveProvider', 'removeProvider', 'testProvider', 'models', 'findDirect', 'findAi',
-  'lesson', 'lyricHits', 'useHit', 'pickLyrics', 'saveLesson', 'translate', 'saveVersion', 'dropVersion', 'explain', 'meaning', 'follow', 'lookup', 'control', 'open', 'openLocked',
+  'lesson', 'lyricHits', 'useHit', 'pickLyrics', 'saveLesson', 'translate', 'saveVersion', 'dropVersion', 'explain', 'meaning', 'hear', 'say', 'coach', 'getPack', 'stopPack', 'dropPack', 'split', 'follow', 'lookup', 'control', 'open', 'openLocked',
 ] as const satisfies (keyof Calls)[]
 
 export interface Events {
@@ -93,18 +110,52 @@ export interface Events {
   gone: string[] // 从音乐库移除的歌
   paths: Paths
   providers: Provider[]
+  pack: PackState
   progress: { id: string; got: number; total: number }
   failed: { id: string; why: string }
   scan: { done: number; total: number }
   now: NowPlaying[]
   translating: { id: string; done: number; total: number }
   nowArt: { title: string; artist: string }
+  cmd: Cmd // 从托盘、任务栏按钮或桌面歌词发来的操作
+  desk: DeskLine // 只发给桌面歌词窗口
 }
+/** 界面告诉主程序现在的状态，用来更新托盘、任务栏按钮、桌面歌词和迷你窗口。 */
+export interface ShellState {
+  title: string
+  artist: string
+  playing: boolean
+  desk: boolean // 显示桌面歌词
+  lock: boolean // 桌面歌词锁定，鼠标能点到后面的窗口
+  mini: boolean
+  toTray: boolean // 点关闭时缩到托盘
+}
+/** 桌面歌词的一句。null 是词之间的空格。 */
+export interface DeskLine {
+  words: ({ t: string; r?: string; s: number; e: number } | null)[]
+  zh: string
+  lang: string
+  time: number // at 时刻唱到第几秒
+  at: number
+  rate: number
+  playing: boolean
+  size: number
+  scale: [read: number, original: number, zh: number] // 三行字各是 size 的几倍
+  lock: boolean
+  accent: string
+}
+export type Cmd = 'toggle' | 'prev' | 'next' | 'desk' | 'lock' | 'mini' | 'bigger' | 'smaller'
+/** 桌面歌词窗口发出的操作。move 是拖动的距离，solid 是锁定时鼠标停在解锁按钮上，h 是内容高度。 */
+export type DeskDo = { cmd: Cmd } | { move: [number, number] } | { solid: boolean } | { h: number }
+
 export interface Native extends Calls {
   boot: Boot
   save(key: string, value: unknown): void
   tone(tone: 'light' | 'dark'): void
   pathOf(file: File): string
+  shell(s: ShellState): void
+  desk(line: DeskLine): void
+  deskDo(what: DeskDo): void
   on<K extends keyof Events>(event: K, fn: (data: Events[K]) => void): () => void
 }
 declare global {

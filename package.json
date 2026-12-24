@@ -1,7 +1,7 @@
 {
   "name": "music-teacher",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5188 --strictPort",
@@ -22,6 +22,7 @@
     "music-metadata": "^13.6.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sherpa-onnx-win-x64": "2.0.4",
     "to-jyutping": "^3.1.1",
     "zustand": "^5.1.1"
   },

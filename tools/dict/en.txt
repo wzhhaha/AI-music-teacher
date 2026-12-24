@@ -1,0 +1,126 @@
+# 英语歌词里的口语、缩写和虚词。ECDICT 没有或解释不合适的，这里重写。词、词性、意思
+the	冠词	这、那（特指，常不译）
+a/an	冠词	一个、某个
+i	代词	我
+to	介词	到、向；（接动词）去、要
+of	介词	……的、属于
+is	动词	是（be 的变化形）
+am	动词	是（be 的变化形）
+are	动词	是（be 的变化形）
+was	动词	（过去）是、在（be 的变化形）
+were	动词	（过去）是、在（be 的变化形）
+been	动词	曾经是、一直是（be 的变化形）
+baby	名词	宝贝、亲爱的；婴儿
+babe	名词	宝贝、亲爱的
+bae	名词	宝贝、心上人（口语）
+boo	名词	宝贝（口语）
+honey	名词	亲爱的；蜂蜜
+darling/darlin'	名词	亲爱的
+yeah/yea	感叹词	是啊、耶
+yep/yup	感叹词	是、对
+nah	感叹词	不、才不（口语）
+oh/ooh/ohh	感叹词	哦
+woah/whoa	感叹词	哇、喔
+hey	感叹词	嘿、喂
+la	感叹词	啦（没有实际意思的唱词）
+na	感叹词	呐（没有实际意思的唱词）
+uh/huh	感叹词	呃、嗯
+gonna	短语	将要、打算（= going to）
+wanna	短语	想要（= want to）
+gotta	短语	必须、得（= got to）
+gimme	短语	给我（= give me）
+lemme	短语	让我（= let me）
+kinda	短语	有点儿（= kind of）
+outta	短语	从……出来（= out of）
+oughta	短语	应该（= ought to）
+tryna	短语	正想要（= trying to）
+finna	短语	正要、就要（口语）
+dunno	短语	不知道（= don't know）
+gotcha	短语	明白了；抓到你了
+wassup/sup	短语	怎么样、最近好吗
+ain't	短语	不是、没有（口语）
+y'all	代词	你们（口语）
+ya	代词	你（you 的口语）
+u	代词	你（you 的简写）
+ur	代词	你的（your 的简写）
+em/'em	代词	他们（them 的口语）
+'cause/cause/cuz/coz	连词	因为（because 的口语）；cause 也表示“原因、引起”
+'til/til	连词	直到（until 的口语）
+'bout/bout	介词	关于（about 的口语）
+'round	介词	围绕（around 的口语）
+'n'/n'	连词	和（and 的口语）
+o'	介词	……的（of 的口语）
+vibe	名词	氛围、感觉
+vibin'	动词	享受气氛（口语）
+lit	形容词	很嗨、很棒（口语）；点亮了（light 的过去式）
+swag	名词	有范儿、气派（口语）
+dope	形容词	很棒、很酷（口语）
+chill	动词	放松、休闲；寒意
+flex	动词	炫耀（口语）；弯曲
+savage	形容词	野性的、霸气的（口语）；凶猛的
+slay	动词	惊艳全场（口语）；杀死
+crush	名词	心动的对象；迷恋；压碎
+high	形容词	高的；兴奋的
+blue	形容词	蓝色的；忧郁的
+like	动词	喜欢；像……一样
+just	副词	只是、就；刚刚
+so	副词	这么、如此；所以
+let	动词	让、允许
+got	动词	得到、有（get 的过去式）
+goodbye	感叹词	再见
+hangover	名词	宿醉
+heartbreak	名词	心碎
+midnight	名词	午夜
+butterfly	名词	蝴蝶；（复数）心里小鹿乱撞
+selfie	名词	自拍
+playlist	名词	歌单
+i'm	短语	我是、我在（= I am）
+i've	短语	我已经（= I have）
+i'll	短语	我会（= I will）
+i'd	短语	我会、我想（= I would）；我已经（= I had）
+you're	短语	你是、你在（= you are）
+you've	短语	你已经（= you have）
+you'll	短语	你会（= you will）
+you'd	短语	你会（= you would）；你已经（= you had）
+he's	短语	他是（= he is）；他已经（= he has）
+she's	短语	她是（= she is）；她已经（= she has）
+it's	短语	它是、这是（= it is）；它已经（= it has）
+we're	短语	我们是、我们在（= we are）
+we've	短语	我们已经（= we have）
+we'll	短语	我们会（= we will）
+we'd	短语	我们会（= we would）
+they're	短语	他们是、他们在（= they are）
+they've	短语	他们已经（= they have）
+they'll	短语	他们会（= they will）
+that's	短语	那是、这就是（= that is）
+there's	短语	有（= there is）
+here's	短语	这是、给你（= here is）
+what's	短语	是什么（= what is）
+who's	短语	是谁（= who is）
+where's	短语	在哪里（= where is）
+how's	短语	怎么样（= how is）
+let's	短语	我们……吧（= let us）
+don't	短语	不、不要（= do not）
+doesn't	短语	不（= does not）
+didn't	短语	没有（= did not）
+can't/cannot	短语	不能、不可能（= can not）
+couldn't	短语	不能、没法（= could not）
+won't	短语	不会、不肯（= will not）
+wouldn't	短语	不会、不愿（= would not）
+shouldn't	短语	不应该（= should not）
+isn't	短语	不是（= is not）
+aren't	短语	不是（= are not）
+wasn't	短语	（过去）不是（= was not）
+weren't	短语	（过去）不是（= were not）
+haven't	短语	还没有（= have not）
+hasn't	短语	还没有（= has not）
+hadn't	短语	（过去）还没有（= had not）
+mustn't	短语	不可以（= must not）
+needn't	短语	不必（= need not）
+could've	短语	本来可以（= could have）
+would've	短语	本来会（= would have）
+should've/shoulda	短语	本来应该（= should have）
+coulda	短语	本来可以（= could have）
+woulda	短语	本来会（= would have）
+might've	短语	也许已经（= might have）
+must've	短语	一定已经（= must have）

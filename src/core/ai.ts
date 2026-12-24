@@ -61,11 +61,11 @@ const explain = (status: number, body: string) => {
   return `接口拒绝了请求（${status}）：${detail}`
 }
 
-/** 有 body 时用 POST，没有就用 GET。 */
-async function call(fetcher: Fetch, url: string, headers: Record<string, string>, body?: unknown, signal?: AbortSignal): Promise<any> {
+/** 有 body 时用 POST，没有就用 GET。表单由 fetch 自己写 content-type。 */
+export async function call(fetcher: Fetch, url: string, headers: Record<string, string>, body?: unknown, signal?: AbortSignal): Promise<any> {
   let r: Response
   try {
-    r = await fetcher(url, body === undefined ? { headers, signal } : { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal })
+    r = await fetcher(url, body === undefined ? { headers, signal } : body instanceof FormData ? { method: 'POST', headers, body, signal } : { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal })
   } catch (e) {
     if (signal?.aborted) throw new AiError('等了太久没有回应，已经停止。')
     throw new AiError('连不上这个接口。请检查网络和接口地址，国外的接口需要代理。')

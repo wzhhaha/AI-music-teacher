@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { byline, useTrack } from '../catalog'
+import type { Found } from '../core/dict'
 import { HARD, LANG_NAME, LANG_TAG, READING_NAME, timingOf, type Lang, type Line, type Track, type Word } from '../data/songs'
-import { go, lineAt, player, providerName, PROVIDERS, speak, useApp, usePlayer, type Layer } from '../store'
+import { go, lineAt, player, providerName, PROVIDERS, SIZES, useApp, usePlayer, type Layer } from '../store'
+import { speak } from '../speech'
 import { openLesson, patchLyrics, saveZh, useJob, useStudy } from '../lesson'
 import { attempt, Btn, FolderMenu, Heart, Mouth, Pop, Slider, Switch } from '../ui/bits'
 import { Cover } from '../ui/Cover'
@@ -114,12 +116,31 @@ const LyricLine = memo(function LyricLine({ track, index, active, near, picked, 
       <div className="line-acts" onClick={(e) => e.stopPropagation()}>
         {canLoop && <Btn icon="one" label={looping ? '取消单句循环' : '循环这一句'} on={looping} onClick={() => player.loop(looping ? null : index)} />}
         {canLoop && <Btn icon="slow" label="慢速听这一句（0.6 倍）" onClick={() => void player.once(index, 0.6)} />}
-        {!track.real && <Btn icon="mic" label="跟唱这一句" onClick={() => go('practice/' + index)} />}
+        <Btn icon="mic" label="跟唱这一句" onClick={() => go('practice/' + index)} />
         <Btn icon="check" label={known ? '取消“已学会”' : '标记为已学会'} on={known} onClick={() => useApp.getState().learn(track.id, index)} />
       </div>
     </article>
   )
 })
+
+/** 词典里的解释。原形和歌词里的写法不同时，先写出原形。 */
+function Senses({ found, word, lang, small }: { found: Found; word: Word; lang: Lang; small: boolean }) {
+  return (
+    <div className={'senses' + (small ? ' small' : '')}>
+      <ol>
+        {found.list.map((e, i) => (
+          <li key={i}>
+            {e.w.toLowerCase() !== word.t.toLowerCase() && e.w !== found.list[i - 1]?.w && <b lang={LANG_TAG[lang]}>{e.w}</b>}
+            {e.p && <i>{e.p}</i>}
+            <span>{e.m}</span>
+          </li>
+        ))}
+      </ol>
+      {found.note && <p lang="zh-CN">{found.note}</p>}
+      <small>离线词典</small>
+    </div>
+  )
+}
 
 export function WordCard({ track, word, line, index, onClose }: { track: Track; word: Word; line: number; index: number; onClose: () => void }) {
   const key = track.id + word.t
@@ -144,7 +165,8 @@ export function WordCard({ track, word, line, index, onClose }: { track: Track; 
           )}
         </p>
       </header>
-      <p className={'wc-m' + (mean.from && mean.from !== 'free' ? ' dim' : '')}>{mean.text}{mean.from === 'free' && <small>机器翻译，可能不准</small>}</p>
+      {mean.from !== 'dict' && <p className={'wc-m' + (mean.from && mean.from !== 'free' ? ' dim' : '')}>{mean.text}{mean.from === 'free' && <small>机器翻译，可能不准</small>}</p>}
+      {mean.found && <Senses found={mean.found} word={word} lang={lang} small={mean.from !== 'dict'} />}
       {word.n && <p className="wc-n">{word.n}</p>}
       {track.real && <WordExtra track={track} word={word} line={line} />}
       {word.h?.filter((h) => HARD[h]).map((h) => (
@@ -164,7 +186,7 @@ export function WordCard({ track, word, line, index, onClose }: { track: Track; 
       ))}
       <footer>
         {lang !== 'und' && (
-          <Btn icon="ear" onClick={() => speak(word.k && lang === 'ja' ? word.k : word.t, lang)}>
+          <Btn icon="ear" onClick={() => void speak(word.k && lang === 'ja' ? word.k : word.t, lang)}>
             慢读
           </Btn>
         )}
@@ -243,10 +265,29 @@ function TranslateMenu({ track, busy, run }: { track: Track; busy: boolean; run:
   )
 }
 
+/** 音标、原文、译文各调各的，互不影响。 */
+export function FontSizes() {
+  const { readSize, lyricSize, zhSize, set } = useApp()
+  const now = { readSize, lyricSize, zhSize }
+  const rows = [['readSize', '音标', 12, 48], ['lyricSize', '原文', 18, 60], ['zhSize', '译文', 12, 44]] as const
+  const same = rows.every(([k]) => now[k] === SIZES[k])
+  return (
+    <div className="sizes" role="group" aria-label="字体大小">
+      <header>字体大小<button type="button" className="link" disabled={same} onClick={() => set(SIZES)}>恢复默认</button></header>
+      {rows.map(([k, name, min, max]) => (
+        <label key={k}>
+          {name}
+          <Slider label={name + '字体大小'} min={min} max={max} value={now[k]} onChange={(v) => set({ [k]: v })} />
+          <output>{now[k]}</output>
+        </label>
+      ))}
+    </div>
+  )
+}
+
 function ViewMenu({ lang }: { lang: Lang }) {
   const layers = useApp((s) => s.layers)
-  const size = useApp((s) => s.lyricSize)
-  const { layer, set, say } = useApp.getState()
+  const { layer, say } = useApp.getState()
   const flip = (l: Layer) => {
     const left = (['reading', 'original'] as Layer[]).filter((x) => (x === l ? !layers[x] : layers[x]))
     if (!left.length) return say('原文和注音至少要保留一行。')
@@ -263,10 +304,7 @@ function ViewMenu({ lang }: { lang: Lang }) {
           {(lang === 'ja' || lang === 'ko') && (
             <Switch on={layers.kana} onChange={() => flip('kana')}>{lang === 'ja' ? '假名' : '实际发音（韩文）'}</Switch>
           )}
-          <label className="field-row">
-            歌词大小
-            <Slider label="歌词大小" min={20} max={42} value={size} onChange={(v) => set({ lyricSize: v })} />
-          </label>
+          <FontSizes />
         </div>
       )}
     </Pop>
@@ -284,6 +322,7 @@ export function Learn() {
   const active = mode === 'tap' ? taps.length : synced ? playing : -1
   const job = useJob()
   const size = useApp((s) => s.lyricSize)
+  const others = useApp((s) => s.readSize + s.zhSize)
   const ver = useApp((s) => s.versions[id]) ?? MT_ONLY
   const [picked, setPicked] = useState<Pick | null>(null)
   const [done, setDone] = useState<number | null>(null) // 翻译进行到第几句
@@ -299,7 +338,7 @@ export function Learn() {
     const el = box?.querySelector<HTMLElement>(`[data-i="${active}"]`)
     if (!box || !el || Date.now() - held.current < 4000) return
     box.scrollTo({ top: el.offsetTop - box.clientHeight * 0.3, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-  }, [active, id, size])
+  }, [active, id, size, others])
 
   useEffect(() => {
     if (done === null) return

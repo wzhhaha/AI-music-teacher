@@ -1,3 +1,49 @@
+Offline dictionaries / 离线词典
+==============================
+
+The files in this folder were trimmed and reformatted for AI教唱: entries were
+selected, long explanations were shortened, and some entries were rewritten or
+added by hand. 这里的词典都经过筛选、缩短和改写，另外手工补充了一部分词条。
+The build script is tools/dict/build.py.
+
+ja.txt.gz — based on @langle/ja-zh 2026.1223.1 (Wiktionary, Chinese Open
+  Wordnet, Japanese WordNet, Princeton WordNet, JMdict/EDRDG, OpenCC).
+  CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+  Full sources and notices: LICENSE-ja-zh.txt. ja.txt.gz itself is available
+  under the same licence.
+
+ko.txt.gz — based on 한국어기초사전 (韩国语基础词典), 국립국어원 (National
+  Institute of Korean Language), https://krdict.korean.go.kr
+  CC BY-SA 2.0 KR, https://creativecommons.org/licenses/by-sa/2.0/kr/
+  ko.txt.gz itself is available under the same licence.
+
+en.txt.gz — based on ECDICT, https://github.com/skywind3000/ECDICT
+
+MIT License
+
+Copyright (c) 2025 Linwei
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+yue.txt.gz — written for this project. 本项目自己整理。
+
+
 Library dependencies
 ====================
 

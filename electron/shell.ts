@@ -1,0 +1,218 @@
+// 主窗口之外的东西：托盘、任务栏按钮、迷你窗口、桌面歌词窗口。
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, screen, Tray, type Rectangle, type WebPreferences } from 'electron'
+import { join } from 'node:path'
+import type { Cmd, DeskDo, DeskLine, ShellState } from '../src/core/api'
+import type { Db } from './db'
+
+interface Setup {
+  win: BrowserWindow
+  db: Db
+  web: WebPreferences
+  icons: string
+  name: string
+  cmd: (c: Cmd) => void
+}
+const MINI = { width: 600, height: 236 }
+const hidden = !!process.env.AIJC_HIDDEN
+
+export function makeShell({ win, db, web, icons, name, cmd }: Setup) {
+  let now: ShellState = { title: '', artist: '', playing: false, desk: false, lock: false, mini: false, toTray: false }
+  let quitting = false
+  app.on('before-quit', () => (quitting = true))
+  win.on('session-end', () => (quitting = true))
+
+  const show = () => {
+    if (hidden) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+
+  /* ---------- 托盘 ---------- */
+  let tray: Tray | null = null
+  if (!hidden) {
+    tray = new Tray(join(icons, 'tray.ico'))
+    tray.on('click', show)
+  }
+  const menu = () =>
+    Menu.buildFromTemplate([
+      { label: now.title ? short(`${now.title} · ${now.artist}`) : name, enabled: false },
+      { type: 'separator' },
+      { label: now.playing ? '暂停' : '播放', click: () => cmd('toggle') },
+      { label: '上一首', click: () => cmd('prev') },
+      { label: '下一首', click: () => cmd('next') },
+      { type: 'separator' },
+      { label: '桌面歌词', type: 'checkbox', checked: now.desk, click: () => cmd('desk') },
+      { label: '锁定桌面歌词', type: 'checkbox', checked: now.lock, enabled: now.desk, click: () => cmd('lock') },
+      { label: '迷你播放器', type: 'checkbox', checked: now.mini, click: () => (show(), cmd('mini')) },
+      { type: 'separator' },
+      { label: '打开主窗口', click: () => (now.mini && cmd('mini'), show()) },
+      { label: '退出', click: () => ((quitting = true), app.quit()) },
+    ])
+
+  /* ---------- 任务栏缩略图上的按钮 ---------- */
+  const icon = (n: string) => nativeImage.createFromPath(join(icons, n + (nativeTheme.shouldUseDarkColors ? '' : '-d') + '.png'))
+  const thumbs = () => {
+    if (win.isDestroyed() || !win.isVisible()) return
+    win.setThumbarButtons([
+      { icon: icon('prev'), tooltip: '上一首', click: () => cmd('prev') },
+      { icon: icon(now.playing ? 'pause' : 'play'), tooltip: now.playing ? '暂停' : '播放', click: () => cmd('toggle') },
+      { icon: icon('next'), tooltip: '下一首', click: () => cmd('next') },
+    ])
+  }
+  win.on('show', thumbs)
+  nativeTheme.on('updated', thumbs)
+
+  /* ---------- 迷你窗口：把主窗口缩小，音乐不会断 ---------- */
+  let full: { box: Rectangle; max: boolean } | null = null
+  const [minW, minH] = win.getMinimumSize()
+  function mini(on: boolean) {
+    if (on === !!full) return
+    if (on) {
+      full = { max: win.isMaximized(), box: win.getNormalBounds() }
+      if (full.max) win.unmaximize()
+      win.setMinimumSize(MINI.width, MINI.height)
+      win.setBounds({ ...cornerOf(db.get('miniAt', null), MINI), ...MINI })
+      win.setResizable(false)
+      win.setAlwaysOnTop(true)
+    } else {
+      const { box, max } = full!
+      const { x, y } = win.getBounds()
+      db.set('miniAt', { x, y })
+      full = null
+      win.setAlwaysOnTop(false)
+      win.setResizable(true)
+      win.setMinimumSize(minW, minH)
+      win.setBounds(box)
+      if (max) win.maximize()
+    }
+  }
+
+  /* ---------- 桌面歌词 ---------- */
+  let desk: BrowserWindow | null = null
+  let line: DeskLine | null = null
+  let height = 150
+  const widthOf = (size: number) => Math.round(Math.min(screen.getPrimaryDisplay().workAreaSize.width * 0.9, Math.max(620, size * 33)))
+  const send = () => desk && !desk.isDestroyed() && line && desk.webContents.send('event', 'desk', line)
+  /**
+   * 由主窗口打开，和它共用一个界面进程。单独开的话，有的电脑光启动新进程就要等 10 秒。
+   * 除了这一个页面，界面不能打开任何新窗口。
+   */
+  const DESK = 'app://ui/desk.html'
+  let opening = false
+  function openDesk() {
+    if (opening) return
+    opening = true
+    void win.webContents.executeJavaScript(`void window.open('${DESK}')`, true).catch(() => (opening = false))
+  }
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url !== DESK || !opening || desk) return { action: 'deny' }
+    const size = { width: widthOf(line?.size ?? 30), height }
+    return {
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        ...cornerOf(db.get('deskAt', null), size, true), ...size,
+        show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+        minWidth: 0, minHeight: 0, titleBarStyle: 'default', titleBarOverlay: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, title: '桌面歌词',
+        webPreferences: { ...web, backgroundThrottling: false },
+      },
+    }
+  })
+  win.webContents.on('did-create-window', (w) => {
+    opening = false
+    desk = w
+    w.setAlwaysOnTop(true, 'screen-saver')
+    w.webContents.setBackgroundThrottling(false) // 子窗口会沿用主窗口的设置，要单独再说一次
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    w.webContents.on('will-navigate', (e) => e.url !== DESK && e.preventDefault()) // 第一次加载也算跳转
+    w.webContents.on('did-finish-load', send)
+    w.on('closed', () => (desk = null))
+    pass(now.lock)
+  })
+  const reveal = () => desk && now.desk && !hidden && !desk.isVisible() && desk.showInactive()
+  /** 锁定后鼠标穿过歌词，点到后面的窗口；鼠标移动仍然告诉歌词窗口，才能露出解锁按钮。 */
+  const pass = (on: boolean) => desk?.setIgnoreMouseEvents(on, { forward: true })
+  const place = (box: Partial<Rectangle>) => {
+    if (!desk) return
+    const b = { ...desk.getBounds(), width: widthOf(line?.size ?? 30), height, ...box }
+    desk.setBounds(b)
+  }
+
+  return {
+    show,
+    update(s: ShellState) {
+      const was = now
+      now = s
+      if (s.title !== was.title || s.artist !== was.artist) tray?.setToolTip(s.title ? short(`${s.title} · ${s.artist}`) : name)
+      tray?.setContextMenu(menu())
+      if (s.playing !== was.playing) thumbs()
+      mini(s.mini)
+      if (s.desk && !desk) openDesk()
+      else if (s.desk !== was.desk && desk) {
+        // 关闭时只是藏起来：有的电脑上重新建一个窗口，整个界面会卡住好几秒
+        if (s.desk) reveal()
+        else {
+          desk.hide()
+          if (line) (line = { ...line, playing: false }), send() // 藏起来就不用再逐帧填色了
+        }
+      }
+      if (s.lock !== was.lock) pass(s.lock)
+    },
+    line(l: DeskLine) {
+      const grow = l.size !== line?.size
+      line = l
+      if (grow && desk) {
+        // 字号变了，窗口绕着中间变宽
+        const b = desk.getBounds()
+        const w = widthOf(l.size)
+        place({ x: Math.round(b.x + (b.width - w) / 2) })
+      }
+      send()
+    },
+    act(what: DeskDo) {
+      if ('cmd' in what) return cmd(what.cmd)
+      if (!desk) return
+      if ('solid' in what) return void (now.lock && pass(!what.solid))
+      const b = desk.getBounds()
+      if ('move' in what) {
+        const [dx, dy] = what.move
+        place({ x: b.x + Math.round(dx), y: b.y + Math.round(dy) })
+        const c = desk.getBounds()
+        db.set('deskAt', { x: c.x, y: c.y + c.height, cx: c.x + Math.round(c.width / 2) })
+      } else {
+        // 一行变两行时往上长，底边不动
+        const h = Math.max(60, Math.min(500, Math.ceil(what.h)))
+        const bottom = b.y + b.height
+        height = h
+        if (h !== b.height) place({ y: bottom - h })
+        reveal()
+      }
+    },
+    /** 点了关闭：设置成缩到托盘时只是藏起来。返回 true 表示没有真的关。 */
+    closing(e: { preventDefault(): void }) {
+      if (quitting || !now.toTray) return false
+      e.preventDefault()
+      win.hide()
+      return true
+    },
+    box: () => full?.box ?? win.getNormalBounds(),
+    end() {
+      quitting = true
+      if (desk && !desk.isDestroyed()) desk.destroy()
+      tray?.destroy()
+      tray = null
+    },
+  }
+}
+const short = (s: string) => (s.length > 60 ? s.slice(0, 59) + '…' : s)
+
+/** 上次放的位置；显示器拔掉了或第一次用，就放到默认位置。wide 是桌面歌词：居中靠下，记的是底边中点。 */
+function cornerOf(at: { x: number; y: number; cx?: number } | null, size: { width: number; height: number }, wide = false) {
+  if (at) {
+    const p = wide ? { x: (at.cx ?? at.x) - Math.round(size.width / 2), y: at.y - size.height } : { x: at.x, y: at.y }
+    const mid = { x: p.x + size.width / 2, y: p.y + size.height / 2 }
+    if (screen.getAllDisplays().some(({ workArea: a }) => mid.x > a.x && mid.x < a.x + a.width && mid.y > a.y && mid.y < a.y + a.height)) return p
+  }
+  const a = screen.getPrimaryDisplay().workArea
+  return wide ? { x: Math.round(a.x + (a.width - size.width) / 2), y: a.y + a.height - size.height - 40 } : { x: a.x + a.width - size.width - 24, y: a.y + a.height - size.height - 24 }
+}

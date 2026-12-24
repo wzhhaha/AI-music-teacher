@@ -6,7 +6,7 @@ import { Learn } from './pages/Learn'
 import { Practice } from './pages/Practice'
 import { Settings } from './pages/Settings'
 import { VoicePage } from './pages/Voice'
-import { player, runImport, useApp, usePlayer, useRoute } from './store'
+import { player, runImport, SIZES, useApp, usePlayer, useRoute } from './store'
 import { Backdrop } from './ui/Backdrop'
 import { Icon } from './ui/Icon'
 import { DeskLyric, MiniPlayer, Modals, PhoneFrame, PlayerBar, Sidebar, Tabs, ThemePanel, Topbar } from './ui/Shell'
@@ -61,7 +61,7 @@ function DropZone() {
 }
 
 export function App() {
-  const { theme, bg: chosen, appearance, rotate, phone, mini, desk, themeOpen, toast } = useApp()
+  const { theme, bg: chosen, appearance, rotate, phone, mini, desk, themeOpen, toast, readSize, lyricSize, zhSize } = useApp()
   const page = useRoute((s) => s.page)
   const track = useTrack(usePlayer((s) => s.trackId))
   const systemDark = useDarkSystem()
@@ -80,6 +80,10 @@ export function App() {
   }, [theme, tone, bg, track, page])
 
   useEffect(() => native?.tone(tone), [tone])
+  useLayoutEffect(() => {
+    const ratio = { '--rd': readSize / lyricSize, '--zr': zhSize / lyricSize, '--ko': lyricSize / SIZES.lyricSize, '--kr': readSize / SIZES.readSize }
+    for (const [k, v] of Object.entries(ratio)) document.documentElement.style.setProperty(k, v.toFixed(4))
+  }, [readSize, lyricSize, zhSize])
 
   useEffect(() => {
     if (!rotate) return
@@ -120,7 +124,7 @@ export function App() {
           <Tabs />
         </div>
       )}
-      {desk && !phone && <DeskLyric />}
+      {desk && !phone && !native && <DeskLyric />}
       {themeOpen && <ThemePanel />}
       <Modals />
       {native && <DropZone />}

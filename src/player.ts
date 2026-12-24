@@ -4,8 +4,10 @@ import { has, keep, native, readCover, remember, trackById, useCatalog } from '.
 import type { NowPlaying } from './core/api'
 import { nearest, type Tier } from './core/song'
 import { timingOf, TRACKS } from './data/songs'
+import { audioContext } from './lib/mic'
 import { trackUrl } from './lib/synth'
-import { stopMine, useApp } from './store'
+import shiftCode from './lib/shift.worklet.ts?worker&url'
+import { useApp } from './store'
 
 export type Mode = 'list' | 'one' | 'shuffle'
 export interface Player {
@@ -15,6 +17,7 @@ export interface Player {
   time: number
   dur: number
   rate: number
+  key: number // 升降几个半音
   volume: number
   loop: number | null // 循环的句子
   mode: Mode
@@ -38,6 +41,7 @@ export const usePlayer = create<Player>(() => ({
   time: first === last.trackId ? (last.time ?? 0) : 0,
   dur: timingOf(trackById(first)).dur,
   rate: 1,
+  key: 0,
   volume: last.volume ?? 0.8,
   loop: null,
   mode: last.mode ?? 'list',
@@ -46,8 +50,32 @@ export const usePlayer = create<Player>(() => ({
 }))
 
 const say = (text: string) => useApp.getState().say(text)
+// 两个状态文件互相引用，等都就绪了再读这首歌上次的调
+queueMicrotask(() => usePlayer.setState({ key: useApp.getState().keys[usePlayer.getState().trackId] ?? 0 }))
 const audio = new Audio()
 audio.preservesPitch = true
+audio.crossOrigin = 'anonymous' // 升降调要读声音数据
+
+/* 升降调：第一次用到时才把声音接到处理器上，平时直接播放 */
+let shifter: Promise<AudioWorkletNode> | null = null
+async function connect() {
+  const ac = await audioContext()
+  await ac.audioWorklet.addModule(shiftCode)
+  const node = new AudioWorkletNode(ac, 'shift', { outputChannelCount: [2] })
+  ac.createMediaElementSource(audio).connect(node).connect(ac.destination)
+  return node
+}
+async function applyKey(n: number) {
+  if (!n && !shifter) return
+  try {
+    const node = await (shifter ??= connect())
+    node.parameters.get('ratio')!.value = 2 ** (usePlayer.getState().key / 12)
+  } catch {
+    shifter = null
+    usePlayer.setState({ key: 0 })
+    say('这台电脑不能升降调，已经用回原调。')
+  }
+}
 let loaded = ''
 let turn = 0 // 每次换歌加一，先点的歌慢加载完也不会盖掉后点的
 let onceEnd: number | null = null // 只播一段时的停止点
@@ -70,12 +98,20 @@ function endClip() {
   player.rate(keepRate)
 }
 
-let frame = 0
-/** 开始刷新进度。先取消旧的，否则每换一首歌就会多一个循环。 */
-function watch() {
-  cancelAnimationFrame(frame)
-  frame = requestAnimationFrame(tick)
+/**
+ * 反复执行的刷新，同时只留一个。窗口最小化或缩到托盘时没有动画帧，改用定时器，桌面歌词和单句循环才不会停。
+ * 动画帧和定时器的编号各数各的，要分开记，否则会误取消别处的定时器。
+ */
+function makeLoop(fn: () => void, ms: number) {
+  let frame = 0
+  let timer = 0
+  const stop = () => (cancelAnimationFrame(frame), clearTimeout(timer))
+  return { stop, next: () => (stop(), document.hidden ? (timer = window.setTimeout(fn, ms)) : (frame = requestAnimationFrame(fn))) }
 }
+/** 开始刷新进度。换歌时先取消旧的，否则每换一首就会多一个循环。 */
+const beat = makeLoop(tick, 80)
+const watch = beat.next
+document.addEventListener('visibilitychange', () => (following() ? glide() : watch()))
 function tick() {
   const s = usePlayer.getState()
   if (!s.playing || following()) return
@@ -157,7 +193,9 @@ export const player = {
     const mine = ++turn
     if (usePlayer.getState().trackId !== id) usePlayer.setState({ trackId: id, loop: null })
     const tier = tierOf(id, useApp.getState().quality) ?? ''
-    usePlayer.setState({ time: at, tier, dur: Math.min(timingOf(track).dur, limitOf(id)) })
+    const key = useApp.getState().keys[id] ?? 0
+    usePlayer.setState({ time: at, tier, key, dur: Math.min(timingOf(track).dur, limitOf(id)) })
+    void applyKey(key)
     if (loaded !== id) {
       usePlayer.setState({ loading: true })
       audio.pause()
@@ -174,7 +212,6 @@ export const player = {
   },
   /** list：从哪个列表里点的，播完接着放这个列表。 */
   async play(id?: string, at?: number, list?: string[]) {
-    stopMine()
     const s = usePlayer.getState()
     const target = id ?? s.trackId
     const { real } = trackById(target)
@@ -222,6 +259,15 @@ export const player = {
     audio.playbackRate = r
     usePlayer.setState({ rate: r })
   },
+  /** 升降调，速度不变。每首歌各记各的。 */
+  key(n: number) {
+    const { trackId } = usePlayer.getState()
+    if (following()) return
+    const { [trackId]: _, ...rest } = useApp.getState().keys
+    useApp.getState().set({ keys: n ? { ...rest, [trackId]: n } : rest })
+    usePlayer.setState({ key: n })
+    void applyKey(n)
+  },
   volume(v: number) {
     audio.volume = v
     usePlayer.setState({ volume: v })
@@ -268,6 +314,7 @@ export function segOf(line: number) {
   if (seg.end <= 0 || (dur && seg.start >= dur)) return void say('这一句不在这段试听里。')
   return { ...seg, start: Math.max(0, seg.start) }
 }
+export const songUrl = (id: string) => mediaUrl(id, tierOf(id, useApp.getState().quality) ?? '')
 const mediaUrl = (id: string, tier: string) => `media://song/${encodeURIComponent(id)}?tier=${tier}`
 
 /* ---------- 跟随播放 ---------- */
@@ -299,7 +346,7 @@ export function stopFollow() {
   void native!.follow(false)
   useFollow.setState({ on: false, list: [], app: '' })
   loaded = ''
-  usePlayer.setState({ trackId: before, playing: false, time: 0, loop: null, dur: timingOf(trackById(before)).dur })
+  usePlayer.setState({ trackId: before, playing: false, time: 0, loop: null, key: 0, dur: timingOf(trackById(before)).dur })
 }
 export const nudge = (sec: number) => {
   const app = following()?.app
@@ -327,21 +374,19 @@ function follow(list: NowPlaying[]) {
     clock.base = now.playing ? clock.base : clock.base + (Date.now() - clock.at) / 1000
     clock.at = Date.now()
   }
-  usePlayer.setState({ trackId: id, loop: null, rate: 1, loading: false, playing: now.playing, dur: now.dur || trackById(id).real?.dur || 0, tier: '' })
-  if (changed || !now.playing) glide()
-  if (now.playing && !was?.playing) requestAnimationFrame(glide)
-  if (now.playing && changed) requestAnimationFrame(glide)
+  usePlayer.setState({ trackId: id, loop: null, rate: 1, key: 0, loading: false, playing: now.playing, dur: now.dur || trackById(id).real?.dur || 0, tier: '' })
+  glide()
 }
 const early = new Set<string>() // 封面有时比歌名先到
-let gliding = 0
+const slide = makeLoop(glide, 100)
 function glide() {
-  cancelAnimationFrame(gliding)
+  slide.stop()
   const now = following()
   if (!now) return
   const t = clock.base + (now.playing ? (Date.now() - clock.at) / 1000 : 0) + (useApp.getState().align[now.app] ?? 0)
   const { dur } = usePlayer.getState()
   usePlayer.setState({ time: Math.max(0, dur ? Math.min(t, dur) : t) })
-  if (now.playing) gliding = requestAnimationFrame(glide)
+  if (now.playing) slide.next()
 }
 /** 对方没给封面或时长时，等一会儿再到 iTunes 查一次。 */
 function fill(id: string, now: NowPlaying) {

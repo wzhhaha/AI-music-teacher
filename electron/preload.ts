@@ -13,9 +13,13 @@ const calls = Object.fromEntries(
   ]),
 )
 const native: Omit<Native, keyof Calls> = {
-  boot: ipcRenderer.sendSync('boot'),
+  // 桌面歌词窗口用不到音乐库，不读
+  boot: location.pathname === '/desk.html' ? null : ipcRenderer.sendSync('boot'),
   save: (key, value) => ipcRenderer.send('save', key, value),
   tone: (tone) => ipcRenderer.send('tone', tone),
+  shell: (s) => ipcRenderer.send('shell', s),
+  desk: (line) => ipcRenderer.send('desk', line),
+  deskDo: (what) => ipcRenderer.send('deskDo', what),
   pathOf: (file) => webUtils.getPathForFile(file),
   on(event, fn) {
     const h = (_: unknown, name: string, data: any) => void (name === event && fn(data))
