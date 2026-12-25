@@ -59,9 +59,9 @@
 [data-theme='lol'] .play { width: 54px; height: 54px; }
 [data-theme='lol'] .rec-btn { width: 104px; height: 104px; }
 [data-theme='lol'] .slider::-webkit-slider-thumb { border-radius: 0; rotate: 45deg; width: 11px; height: 11px; margin-top: -3.5px; background: var(--accent-2); box-shadow: 0 0 10px var(--accent); }
-[data-theme='lol'] :is(.track-ov, .cover-btn, .folder-art, .tag, .hints li, .hear, .seg, .pip, .bg-wall button, .toast, .dots li) { border-radius: 0; }
+[data-theme='lol'] :is(.track-ov, .cover-btn, .folder-art, .tag, .hints li, .hear, .seg, .pip, .bg-wall button, .toast, .dots li, .avatar, .account-pill, .tick, .cvt-row, .batch-list li, .pair-qr, .qr-mask) { border-radius: 0; }
 [data-theme='lol'] .tag { border: 1px solid var(--line); background: none; }
-[data-theme='lol'] :is(.cover-btn, .bar-cover, .resume-main > .cover, .song-head > .cover, .mini > .cover, .collage) { outline: 1px solid var(--accent-2); outline-offset: 3px; }
+[data-theme='lol'] :is(.cover-btn, .bar-cover, .resume-main > .cover, .song-head > .cover, .mini > .cover, .collage, .pl-cover) { outline: 1px solid var(--accent-2); outline-offset: 3px; }
 [data-theme='lol'] .covers { gap: 26px 24px; padding: 4px; }
 [data-theme='lol'] .covers b { margin-top: 12px; }
 [data-theme='lol'] .dots li { transform: skewX(-28deg); }

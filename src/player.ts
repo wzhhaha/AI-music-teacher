@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { bandOf, loseBand, makeBand, stopBand } from './band'
 import { has, HERE, keep, native, phone, remember, trackById, useCatalog } from './catalog'
 import type { NowPlaying } from './core/api'
+import { platformOfSongId, qualityToTier, type StreamQuality } from './core/platforms'
 import { nearest, type Tier } from './core/song'
 import { timingOf, TRACKS } from './data/songs'
 import { audioContext } from './lib/mic'
@@ -111,6 +112,7 @@ let solo: boolean | null = null // 只播一段时要不要人声，null 表示�
 let turn = 0 // 每次换歌加一，先点的歌慢加载完也不会盖掉后点的
 let ask = 0 // 每次点播放或暂停加一，加载时又按了暂停，加载完就不再响
 let onceEnd: number | null = null // 只播一段时的停止点
+let clipId = 0 // 每次点“原唱慢放”递增，避免旧请求结束时误恢复速度
 let keepRate = 1
 let misses = 0 // 连续播放失败的次数
 
@@ -154,6 +156,10 @@ const limitOf = (id: string) => (!trackById(id).real && trackById(id).source ===
 export function tierOf(id: string, want: string): Tier | undefined {
   const s = trackById(id).real
   if (!s) return undefined
+  if (platformOfSongId(id)) {
+    const t = qualityToTier(useApp.getState().streamPlayQuality)
+    return s.have?.includes(t) ? t : nearest(t, s.qualities.map((q) => q.id)) ?? t
+  }
   return nearest(want, s.have?.length ? s.have : s.qualities.map((q) => q.id))
 }
 
@@ -383,6 +389,15 @@ export const player = {
     usePlayer.setState({ tier: q })
     if (loaded === trackId && !bare) swap(mediaUrl(trackId, q))
   },
+  /** 网易云 / QQ 音乐 8 档在线播放音质实时切换并持久化记住。 */
+  streamQuality(q: StreamQuality) {
+    const tier = qualityToTier(q)
+    useApp.getState().set({ streamPlayQuality: q, quality: tier })
+    const { trackId } = usePlayer.getState()
+    if (!trackById(trackId).real) return
+    usePlayer.setState({ tier })
+    if (loaded === trackId && !bare) swap(mediaUrl(trackId, tier, q))
+  },
   loop(line: number | null) {
     const seg = line === null ? null : segOf(line)
     if (line !== null && !seg) return
@@ -393,11 +408,18 @@ export const player = {
   async clip(from: number, to: number, rate: number, voice: boolean | null = true) {
     const { trackId } = usePlayer.getState()
     if (onceEnd === null) keepRate = usePlayer.getState().rate
-    onceEnd = Infinity // 还没开始播，先占住
+    const mine = ++clipId
+    onceEnd = Infinity // 还没开始播，先占住，避免 seek 前被 tick 误停
     solo = voice
     usePlayer.setState({ loop: null })
-    if (!(await start(trackId, from))) return
+    // 先切好目标倍速再起播，避免先以 1x 播出一截把词头吃掉
     player.rate(rate)
+    if (!(await start(trackId, from))) {
+      if (clipId === mine) endClip()
+      return
+    }
+    if (clipId !== mine) return
+    audio.playbackRate = rate
     onceEnd = to
   },
   once(line: number, rate: number, quiet = false) {
@@ -416,7 +438,11 @@ export function segOf(line: number, quiet = false) {
   return { ...seg, start: Math.max(0, seg.start) }
 }
 export const songUrl = (id: string) => mediaUrl(id, tierOf(id, useApp.getState().quality) ?? '')
-const mediaUrl = (id: string, tier: string) => phone ? phone.song(id, tier) : `media://song/${encodeURIComponent(id)}?tier=${tier}`
+const mediaUrl = (id: string, tier: string, q: StreamQuality = useApp.getState().streamPlayQuality) => {
+  if (phone) return phone.song(id, tier, q)
+  const extra = platformOfSongId(id) ? `&q=${encodeURIComponent(q)}` : ''
+  return `media://song/${encodeURIComponent(id)}?tier=${tier}${extra}`
+}
 
 /* ---------- 跟随播放 ---------- */
 interface Follow {

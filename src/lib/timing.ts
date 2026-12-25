@@ -13,7 +13,11 @@ export function timeLines(lines: Line[], lang: Lang, sync: { times: LyricLine[];
     const next = i + 1 < lines.length ? at(sync.times[i + 1].t!) : Infinity
     const total = syl.reduce((a, b) => a + b, 0) || 1
     const natural = start + Math.max(1.4, total * PER)
-    const sung = Math.min(next, l.end !== undefined && at(l.end) > start ? at(l.end) : natural)
+    // 无逐字时间且未标句尾时，在下一句前留出自然换气空隙，避免句尾词被推到整行最末端
+    const gap = next - start
+    const tail = l.end === undefined && !l.marks && Number.isFinite(gap) && gap > 1.8 ? Math.min(0.45, gap * 0.1) : 0
+    const cap = Number.isFinite(next) ? next - tail : Infinity
+    const sung = Math.min(cap, l.end !== undefined && at(l.end) > start ? at(l.end) : natural)
     // 循环时在句尾多留一点，但不带上整段间奏
     const end = Math.max(sung, Math.min(next, sung + (l.end === undefined ? 1.2 : 0.4)))
     const words = l.marks ? byMarks(line, l, at, sung) : spread(syl, start, sung)

@@ -4,6 +4,22 @@ import type { Coach, Slip } from './coach'
 import type { FindResult } from './find'
 import type { Lesson, Meta, Row, Version } from './lesson'
 import type { LyricHit } from './lyrics'
+import type {
+  ConvertOptions,
+  ConvertQueueState,
+  ConvertTaskItem,
+  PlatformAccount,
+  PlatformAccounts,
+  PlatformId,
+  PlatformPlaylist,
+  PlatformPlaylistDetail,
+  PlatformQrKey,
+  PlatformQrPoll,
+  StreamBatchState,
+  StreamDownloadOptions,
+  StreamPlayMeta,
+  StreamQuality,
+} from './platforms'
 import type { Song, Tier } from './song'
 import type { Frames, PackId, PackState } from './packs'
 import type { OnlineSource } from './sources'
@@ -40,6 +56,7 @@ export interface Boot extends Paths {
   providers: Provider[]
   packs: PackState[]
   sync: SyncState
+  platforms?: PlatformAccounts
 }
 
 export interface Calls {
@@ -128,11 +145,42 @@ export interface Calls {
   open(url: string): Promise<void>
   /** 用这台电脑的默认程序打开加密音乐文件（通常就是原来的客户端）。 */
   openLocked(path: string): Promise<void>
+
+  /* ---------- 双平台在线音乐（网易云 + QQ 音乐） ---------- */
+  platformStatus(): Promise<PlatformAccounts>
+  platformQrCreate(platform: PlatformId): Promise<PlatformQrKey>
+  platformQrCheck(platform: PlatformId, key: string): Promise<PlatformQrPoll>
+  platformCookieLogin(platform: PlatformId, cookie: string): Promise<PlatformAccount>
+  platformLogout(platform: PlatformId): Promise<void>
+  platformDaily(platform: PlatformId): Promise<Song[]>
+  platformPlaylists(platform: PlatformId): Promise<PlatformPlaylist[]>
+  platformPlaylistTracks(platform: PlatformId, playlistId: string): Promise<PlatformPlaylistDetail>
+  platformFetchLyrics(id: string): Promise<Lesson>
+  streamDownload(ids: string[], options: StreamDownloadOptions): Promise<void>
+  streamCancelDownload(): Promise<void>
+  streamRetryFailed(): Promise<void>
+  streamClearDownload(): Promise<void>
+
+  /* ---------- 本地加密音频无损转换（NCM + QMCv1 + QMCv2） ---------- */
+  convertPick(kind: 'files' | 'folder'): Promise<ConvertTaskItem[]>
+  convertAddPaths(paths: string[]): Promise<ConvertTaskItem[]>
+  convertRemove(id: string): Promise<void>
+  convertClear(): Promise<void>
+  convertSetEkey(id: string, ekey: string): Promise<ConvertTaskItem>
+  convertPickOutDir(): Promise<string | null>
+  convertStart(options: ConvertOptions): Promise<void>
+  convertCancel(): Promise<void>
+  convertRetryFailed(options: ConvertOptions): Promise<void>
+  convertExportLog(): Promise<string | null>
+  convertReveal(path: string): Promise<void>
+  convertPreparePreview(id: string): Promise<Song>
 }
 export const CALLS = [
   'search', 'trending', 'keep', 'download', 'cancel', 'forget', 'reveal', 'pick', 'importPaths', 'addDir', 'removeDir', 'setDownloadDir',
   'saveProvider', 'removeProvider', 'testProvider', 'models', 'findDirect', 'findAi',
   'lesson', 'lyricHits', 'useHit', 'pickLyrics', 'saveLesson', 'translate', 'saveVersion', 'dropVersion', 'explain', 'meaning', 'hear', 'say', 'voices', 'read', 'voicePacks', 'addVoice', 'voiceSettings', 'coach', 'getPack', 'stopPack', 'dropPack', 'split', 'band', 'bandOf', 'keepBand', 'syncInvite', 'syncPair', 'syncNow', 'syncDrop', 'giveSongs', 'takeSongs', 'follow', 'lookup', 'control', 'open', 'openLocked',
+  'platformStatus', 'platformQrCreate', 'platformQrCheck', 'platformCookieLogin', 'platformLogout', 'platformDaily', 'platformPlaylists', 'platformPlaylistTracks', 'platformFetchLyrics', 'streamDownload', 'streamCancelDownload', 'streamRetryFailed', 'streamClearDownload',
+  'convertPick', 'convertAddPaths', 'convertRemove', 'convertClear', 'convertSetEkey', 'convertPickOutDir', 'convertStart', 'convertCancel', 'convertRetryFailed', 'convertExportLog', 'convertReveal', 'convertPreparePreview',
 ] as const satisfies (keyof Calls)[]
 
 /** Windows 语音包的情况。 */
@@ -165,6 +213,10 @@ export interface Events {
   deskSize: number // 拖桌面歌词的边沿定下的字号
   desk: DeskLine // 只发给桌面歌词窗口
   deskAway: null // 鼠标离开了桌面歌词
+  platformAccounts: PlatformAccounts
+  streamPlayMeta: StreamPlayMeta
+  streamBatch: StreamBatchState
+  convertQueue: ConvertQueueState
 }
 /** 界面告诉主程序现在的状态，用来更新托盘、任务栏按钮、桌面歌词和迷你窗口。 */
 export interface ShellState {
@@ -212,7 +264,7 @@ export interface Native extends Calls {
   on<K extends keyof Events>(event: K, fn: (data: Events[K]) => void): () => void
 }
 export interface Phone {
-  song(id: string, tier: string): string
+  song(id: string, tier: string, quality?: StreamQuality): string
   cover(id: string, small: boolean): string
   dirName(dir: string): string
   /** 扫描手机里的所有歌。第一次会请用户允许读取音乐。 */

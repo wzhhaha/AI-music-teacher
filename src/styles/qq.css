@@ -30,6 +30,7 @@
 [data-theme='qq'] [data-id='practice'] { --c: #e35d6a; }
 [data-theme='qq'] [data-id='voice'] { --c: #c255b8; }
 [data-theme='qq'] [data-id='library'] { --c: #d97a1a; }
+[data-theme='qq'] [data-id='convert'] { --c: #d94862; }
 [data-theme='qq'] [data-id='vocab'] { --c: #7a63dd; }
 [data-theme='qq'] [data-id='progress'] { --c: #0f97a8; }
 [data-theme='qq'] [data-id='settings'] { --c: #71839a; }
@@ -52,7 +53,8 @@
 [data-theme='qq'] .btn-main { background: linear-gradient(180deg, #0a90ec, #0079d3); }
 [data-theme='qq'] .btn-main.danger { background: #d8434e; }
 [data-theme='qq'] .play { background: linear-gradient(180deg, #17a0f8, #007ddb); box-shadow: 0 4px 12px rgb(0 125 219 / 0.36); }
-[data-theme='qq'] .resume-main { background: linear-gradient(100deg, #fff 40%, #e2f2ff); }
+[data-theme='qq'] .resume-main, [data-theme='qq'] .pl-head { background: linear-gradient(100deg, #fff 40%, #e2f2ff); }
+[data-theme='qq'] .account-pill { border: 1px solid var(--line); }
 /* 气泡 */
 [data-theme='qq'] .lyr-scroll { padding-left: 2px; padding-right: 10px; }
 [data-theme='qq'] .line { margin: 0 0 12px 12px; padding: 0; width: fit-content; max-width: calc(100% - 12px); opacity: 1; display: flex; align-items: center; gap: 8px; }

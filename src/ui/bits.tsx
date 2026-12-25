@@ -2,8 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom'
 import { useBand } from '../band'
 import { byline, native, phone, sourceName, useCatalog, useDownloads, useTrack } from '../catalog'
+import { platformOfSongId, qualityForPlatform, STREAM_QUALITIES, type StreamQuality } from '../core/platforms'
 import { nearest, type Song, type Tier } from '../core/song'
 import { HARD, LANG_NAME, LANG_TAG } from '../data/songs'
+import { startBatchDownload } from '../platforms'
 import { sampleOf } from '../sounds'
 import { go, player, useApp, usePlayer } from '../store'
 import { give, take, useSync } from '../sync'
@@ -248,7 +250,27 @@ function Get({ id, song }: { id: string; song?: Song }) {
 }
 function Download({ song }: { song: Song }) {
   const want = useApp((s) => s.quality)
+  const streamWant = useApp((s) => s.streamDownloadQuality)
+  const platform = platformOfSongId(song.id)
   if (song.have?.length) return phone ? null : <Btn icon="check" on label="已下载，点击打开所在文件夹" onClick={() => attempt(native!.reveal(song.id))} />
+  if (platform) {
+    const startQ = (q: StreamQuality) => void startBatchDownload([song.id], { quality: q })
+    return (
+      <Pop width={260} button={(open, toggle) => <Btn icon="download" on={open} label="选择音质下载" onClick={toggle} />}>
+        {(close) => (
+          <div className="menu">
+            <p className="menu-title">选择音质下载（自动写入封面与标签）</p>
+            {STREAM_QUALITIES.map((q) => (
+              <button key={q.id} type="button" className="menu-item" onClick={() => (close(), startQ(q.id))}>
+                <span>{qualityForPlatform(q.id, platform)}<small>{q.note}</small></span>
+                {q.id === streamWant && <small className="end">默认</small>}
+              </button>
+            ))}
+          </div>
+        )}
+      </Pop>
+    )
+  }
   const best = nearest(want, song.qualities.map((q) => q.id))!
   if (song.qualities.length === 1) return <Btn icon="download" label={`下载（${song.qualities[0].name}）`} onClick={() => startDownload(song.id, best)} />
   return (
@@ -334,7 +356,7 @@ export function TrackRow({ id, list, extra }: { id: string; list?: string[]; ext
         </span>
       </button>
       <button type="button" className="track-main" title={off && !near ? (real?.problem ?? (real?.away ? '' : '放回去，或者重新导入，就能接着播放。')) : undefined} onClick={() => (real ? start() : (active || void player.load(id), go('learn')))}>
-        <b lang={LANG_TAG[track.lang]}>{track.title}</b>
+        <b lang={LANG_TAG[track.lang]}>{track.title}{real?.isVip && <span className="tag vip-tag">VIP</span>}</b>
         <small>{off ? <em>{off}</em> : byline(track)}</small>
       </button>
       <span className="track-lang num">{real ? (real.dur ? mmss(real.dur) : '') : LANG_NAME[track.lang]}</span>

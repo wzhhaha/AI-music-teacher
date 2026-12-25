@@ -6,18 +6,23 @@ import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { CALLS, type Calls, type DeskDo, type DeskLine, type Events, type ShellState } from '../src/core/api'
 import { PACKS } from '../src/core/packs'
-import { lockedBy, nameOf } from '../src/host/files'
+import { isStreamQuality, platformOfSongId, type PlatformAccounts, type PlatformId, type StreamQuality } from '../src/core/platforms'
+import { CONVERTIBLE_EXTS, lockedBy, nameOf } from '../src/host/files'
 import { makeLessons } from '../src/host/lessons'
 import { makeLibrary } from '../src/host/library'
 import { makeOnline, plain } from '../src/host/online'
 import { makeSpeech } from '../src/host/speech'
 import { makeRecords } from '../src/host/sync'
+import { makeConvertManager } from './audioConverter'
 import { openDb } from './db'
 import { makeDisk } from './disk'
 import { lyricsIn } from './files'
 import { makeCovers, serve } from './media'
+import { makeNetease } from './netease'
 import { makeFollower } from './nowplaying'
+import { makeStreamDownloader } from './onlineDownloader'
 import { makePacks } from './packs'
+import { makeQqMusic } from './qqMusic'
 import { makeShell, seen } from './shell'
 import { makeSync } from './sync'
 import { makeVoice } from './voice'
@@ -66,15 +71,46 @@ async function main() {
     down: () => emit('failed', { id: 'follow', why: '读不到 Windows 的“正在播放”，跟随播放已关闭。' }),
   })
 
+  const sealStr = async (text: string) => (await safeStorage.encryptStringAsync(text)).toString('base64')
+  const unsealStr = async (secret: string) => (await safeStorage.decryptStringAsync(Buffer.from(secret, 'base64'))).result
+
+  const emitAccounts = () => emit('platformAccounts', { netease: netease.account(), qqmusic: qqMusic.account() })
+  const netease = makeNetease({ db, seal: sealStr, unseal: unsealStr, onAccount: emitAccounts })
+  const qqMusic = makeQqMusic({ db, seal: sealStr, unseal: unsealStr, onAccount: emitAccounts })
+  const platformAccounts = (): PlatformAccounts => ({ netease: netease.account(), qqmusic: qqMusic.account() })
+
+  const downloader = makeStreamDownloader({
+    netease,
+    qqMusic,
+    lib,
+    getDownloadDir: downloadDir,
+    emitBatch: (s) => emit('streamBatch', s),
+    emitProgress: (p) => emit('progress', p),
+    emitFailed: (f) => emit('failed', f),
+  })
+  const converter = makeConvertManager({
+    workerPath: join(__dirname, 'convertWorker.cjs'),
+    lib,
+    emit: (s) => emit('convertQueue', s),
+    onImportedIds(outputPath, ids) {
+      const f = db.byPath(outputPath)
+      const s = f?.song ? db.song(f.song) : undefined
+      if (!s) return
+      db.putSong({ ...s, ...(ids.musicId && { musicId: ids.musicId }), ...(ids.qqSongId && { qqSongId: ids.qqSongId }) })
+      emit('songs', [lib.view(db.song(s.id)!)])
+    },
+  })
+
   const { json, sources, provider, calls: online } = makeOnline({
     db, lib, fetch: fetcher, emit,
     seal: (key) => safeStorage.encryptStringAsync(key),
     unseal: async (secret) => (await safeStorage.decryptStringAsync(Buffer.from(secret as Uint8Array))).result,
+    platformSearch: (platform, q) => (platform === 'netease' ? netease.searchSongs(q, 30) : qqMusic.searchSongs(q, 30)),
   })
   const sync = makeSync({
     db, lib, emit, dir: downloadDir, records: makeRecords({ db, lib, emit }),
-    seal: async (text) => (await safeStorage.encryptStringAsync(text)).toString('base64'),
-    unseal: async (secret) => (await safeStorage.decryptStringAsync(Buffer.from(secret, 'base64'))).result,
+    seal: sealStr,
+    unseal: unsealStr,
     only: testing && process.env.AIJC_SYNC ? { bind: '127.0.0.1', host: process.env.AIJC_SYNC } : undefined,
   })
   const packs = makePacks({
@@ -109,7 +145,12 @@ async function main() {
     for (const { n } of all.sort((a, b) => b.at - a.at).slice(60)) await rm(join(bands, n), { force: true })
     return bandUrl(id)
   }
-  serve(join(__dirname, '../dist'), db, lib, covers, spoken, (name) => join(bands, name))
+  serve(join(__dirname, '../dist'), db, lib, covers, spoken, (name) => join(bands, name), {
+    netease,
+    qqMusic,
+    converter,
+    emitPlayMeta: (meta) => emit('streamPlayMeta', meta),
+  })
   const lessons = makeLessons({
     db, json, fetch: fetcher, emit, provider, sha1,
     async *texts(id) {
@@ -123,14 +164,47 @@ async function main() {
       const r = await dialog.showOpenDialog(win!, { title: '选择歌词文件', filters: [{ name: '歌词', extensions: ['lrc', 'txt'] }], properties: ['openFile'] })
       return r.canceled ? null : { name: nameOf(r.filePaths[0]), data: await readFile(r.filePaths[0]) }
     },
+    async platformLyric({ musicId, qqMid, qqSongId }) {
+      if (musicId) {
+        const r = await netease.getSongLyrics(musicId)
+        return { from: 'netease', ...r }
+      }
+      if (qqMid) {
+        const r = await qqMusic.getSongLyrics(qqMid, qqSongId)
+        return { from: 'qqmusic', ...r }
+      }
+      return null
+    },
+    songIdsOf(id) {
+      const s = lib.get(id) ?? converter.getPreviewSong(id)
+      return s ? { musicId: s.musicId, qqMid: s.qqMid, qqSongId: s.qqSongId } : converter.songIdsOf(id)
+    },
   })
 
   const phoneOnly = async (): Promise<never> => { throw new Error('这个功能要在手机版里用。') }
   const calls: Calls = {
     ...online,
     keep: async (id) => lib.keep(id),
-    download: async (id, tier) => lib.download(id, tier, downloadDir()),
-    cancel: async (id) => lib.cancel(id),
+    async download(id, tier) {
+      if (platformOfSongId(id)) {
+        const savedQ = db.get<string>('streamDownloadQuality', 'lossless')
+        const mapped: StreamQuality =
+          tier === 'flac' && isStreamQuality(savedQ) && ['master', 'atmos', 'spatial', 'hires', 'lossless'].includes(savedQ)
+            ? savedQ
+            : tier === 'flac'
+              ? 'lossless'
+              : tier === 'high'
+                ? 'exhigh'
+                : 'standard'
+        downloader.enqueue([id], { quality: mapped, writeMetadata: true, skipExisting: true })
+        return
+      }
+      return lib.download(id, tier, downloadDir())
+    },
+    cancel: async (id) => {
+      if (platformOfSongId(id)) downloader.cancelOne(id)
+      else lib.cancel(id)
+    },
     async forget(id, del) {
       await lib.forget(id, del)
       await rm(join(bands, bandName(id)), { force: true }).catch(() => {})
@@ -144,7 +218,7 @@ async function main() {
       const r = await dialog.showOpenDialog(win!, {
         title: kind === 'files' ? '选择音乐文件' : '选择音乐文件夹',
         properties: kind === 'files' ? ['openFile', 'multiSelections'] : ['openDirectory'],
-        ...(kind === 'files' && { filters: [{ name: '音乐文件', extensions: ['mp3', 'flac', 'wav', 'm4a', 'aac', 'ogg', 'opus', 'ncm'] }, { name: '所有文件', extensions: ['*'] }] }),
+        ...(kind === 'files' && { filters: [{ name: '音乐文件', extensions: ['mp3', 'flac', 'wav', 'm4a', 'aac', 'ogg', 'opus', ...CONVERTIBLE_EXTS] }, { name: '所有文件', extensions: ['*'] }] }),
       })
       return r.canceled ? [] : lib.importPaths(r.filePaths)
     },
@@ -213,6 +287,70 @@ async function main() {
       const why = await shell.openPath(path)
       if (why) throw new Error('没有能打开它的程序。请先安装原来的客户端。')
     },
+
+    /* ---------- 双平台在线音乐 ---------- */
+    async platformStatus() {
+      await Promise.allSettled([netease.getAccountInfo(), qqMusic.getAccountInfo()])
+      const acc = platformAccounts()
+      emit('platformAccounts', acc)
+      return acc
+    },
+    platformQrCreate: (p: PlatformId) => (p === 'netease' ? netease.createQrKey() : qqMusic.createQrKey()),
+    platformQrCheck: (p: PlatformId, key: string) => (p === 'netease' ? netease.checkQrStatus(key) : qqMusic.checkQrStatus(key)),
+    platformCookieLogin: (p: PlatformId, cookie: string) => (p === 'netease' ? netease.loginWithCookie(cookie) : qqMusic.loginWithCookie(cookie)),
+    platformLogout: (p: PlatformId) => (p === 'netease' ? netease.logout() : qqMusic.logout()),
+    async platformDaily(p: PlatformId) {
+      return lib.note(p === 'netease' ? await netease.getDailyRecommendSongs() : await qqMusic.getRecommendSongs())
+    },
+    platformPlaylists: (p: PlatformId) => (p === 'netease' ? netease.getUserPlaylists() : qqMusic.getUserPlaylists()),
+    async platformPlaylistTracks(p: PlatformId, playlistId: string) {
+      const res = p === 'netease' ? await netease.getPlaylistTracks(playlistId) : await qqMusic.getPlaylistTracks(playlistId)
+      return { playlist: res.playlist, songs: lib.note(res.songs) }
+    },
+    streamDownload: async (ids, options) => downloader.enqueue(ids, options),
+    streamCancelDownload: async () => downloader.cancelAll(),
+    streamRetryFailed: async () => downloader.retryFailed(),
+    streamClearDownload: async () => downloader.clear(),
+
+    /* ---------- 本地无损转换（NCM + QMCv1 + QMCv2） ---------- */
+    async convertPick(kind) {
+      const r = await dialog.showOpenDialog(win!, {
+        title: kind === 'files' ? '选择加密音乐文件（NCM / QMC / MFLAC / MGG）' : '选择包含加密音乐的文件夹',
+        properties: kind === 'files' ? ['openFile', 'multiSelections'] : ['openDirectory'],
+        ...(kind === 'files' && { filters: [{ name: '加密音乐文件', extensions: [...CONVERTIBLE_EXTS] }, { name: '所有文件', extensions: ['*'] }] }),
+      })
+      return r.canceled ? [] : converter.addPaths(r.filePaths)
+    },
+    convertAddPaths: (list) => converter.addPaths(list.filter((p) => typeof p === 'string')),
+    convertRemove: async (id) => converter.remove(id),
+    convertClear: async () => converter.clear(),
+    convertSetEkey: (id, ekey) => converter.setEkey(id, ekey),
+    async convertPickOutDir() {
+      const r = await dialog.showOpenDialog(win!, { title: '选择转换导出文件夹', defaultPath: downloadDir(), properties: ['openDirectory', 'createDirectory'] })
+      return r.canceled ? null : r.filePaths[0]
+    },
+    convertStart: (options) => converter.start(options),
+    convertCancel: async () => converter.cancel(),
+    convertRetryFailed: (options) => converter.retryFailed(options),
+    async convertExportLog() {
+      const r = await dialog.showSaveDialog(win!, {
+        title: '导出无损转换日志报告',
+        defaultPath: join(downloadDir(), `AI-SING-转换日志-${new Date().toISOString().slice(0, 10)}.txt`),
+        filters: [{ name: '文本文件', extensions: ['txt'] }],
+      })
+      if (r.canceled || !r.filePath) return null
+      await writeFile(r.filePath, converter.logText(), 'utf8')
+      return r.filePath
+    },
+    async convertReveal(path) {
+      if (!isAbsolute(path) || !existsSync(path)) throw new Error('文件不存在或已被移走。')
+      shell.showItemInFolder(path)
+    },
+    async convertPreparePreview(id) {
+      const found = await converter.preparePreview(id)
+      const [view] = lib.note([found])
+      return view
+    },
   }
 
   const ours = (e: { senderFrame: Electron.WebFrameMain | null }) => e.senderFrame?.parent === null && new URL(e.senderFrame.url).protocol === 'app:'
@@ -225,7 +363,7 @@ async function main() {
     }
   })
   ipcMain.on('boot', (e) => {
-    e.returnValue = ours(e) ? { state: db.state(), songs: db.songs().map(lib.view), providers: db.providers(), packs: packs.list(), sync: sync.state(), ...paths() } : null
+    e.returnValue = ours(e) ? { state: db.state(), songs: db.songs().map(lib.view), providers: db.providers(), packs: packs.list(), sync: sync.state(), platforms: platformAccounts(), ...paths() } : null
   })
   ipcMain.on('save', (e, key: string, value: unknown) => {
     if (ours(e) && /^[a-zA-Z]{1,24}$/.test(key) && !['dirs', 'downloadDir', 'window', 'deskAt', 'miniAt'].includes(key)) db.set(key, value)
@@ -284,6 +422,8 @@ async function main() {
   app.on('window-all-closed', () => app.quit())
   app.on('will-quit', () => {
     follower.stop()
+    downloader.cancelAll()
+    converter.stop()
     lib.stop()
     sync.stop()
     void packs.sleep()
@@ -293,6 +433,7 @@ async function main() {
   })
 
   await win.loadURL('app://ui/')
+  void Promise.allSettled([netease.restore(), qqMusic.restore()]).then(emitAccounts)
   void sync.start()
   await lib.start()
 }

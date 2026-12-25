@@ -2,7 +2,8 @@
 import type { Provider } from '../core/ai'
 import type { Calls, Events } from '../core/api'
 import { explainLine, freeText, translateAi, translateFree, type Lesson, type Meta } from '../core/lesson'
-import { good, hitOf, langOf, parseLyrics, rawToLyrics, searchLyrics, type Lyrics, type LyricFrom, type Raw } from '../core/lyrics'
+import { good, hitOf, langOf, mergeBilingualLyrics, parseLyrics, rawToLyrics, searchLyrics, type Lyrics, type LyricFrom, type Raw } from '../core/lyrics'
+import { neteaseSongId, qqSongMid } from '../core/platforms'
 import type { Json } from '../core/sources'
 import type { Lang } from '../core/words'
 import type { Db } from './db'
@@ -19,15 +20,19 @@ interface Deps {
   /** 一首歌的每个文件：旁边同名的 .lrc，和写在文件里的歌词。 */
   texts: (id: string) => AsyncIterable<{ side?: Uint8Array; tag: string }>
   sha1: (text: string) => string
+  /** 可选：按网易云 / QQ 音乐歌曲信息拉取官方双语歌词。 */
+  platformLyric?: (info: { id: string; musicId?: number; qqMid?: string; qqSongId?: number }) => Promise<{ from: 'netease' | 'qqmusic'; lrc: string; tlyric: string; pureMusic: boolean } | null>
+  /** 可选：读取不在数据库中的临时预览或刚搜索歌曲的平台 ID 信息。 */
+  songIdsOf?: (id: string) => { musicId?: number; qqMid?: string; qqSongId?: number } | null
 }
-type Part = 'lesson' | 'lyricHits' | 'useHit' | 'pickLyrics' | 'saveLesson' | 'translate' | 'saveVersion' | 'dropVersion' | 'explain' | 'meaning'
+type Part = 'lesson' | 'lyricHits' | 'useHit' | 'pickLyrics' | 'saveLesson' | 'translate' | 'saveVersion' | 'dropVersion' | 'explain' | 'meaning' | 'platformFetchLyrics'
 
 export function fromText(text: string, from: LyricFrom, note: string): Lyrics | null {
   const { lines, zh } = parseLyrics(text)
   return lines.length ? { from, note, lines, offset: 0, ...langOf(lines), ...(zh && { zh }) } : null
 }
 
-export function makeLessons({ db, json, fetch, emit, provider, pick, texts, sha1 }: Deps): Pick<Calls, Part> {
+export function makeLessons({ db, json, fetch, emit, provider, pick, texts, sha1, platformLyric, songIdsOf }: Deps): Pick<Calls, Part> {
   const sigOf = (l: Lyrics) => sha1(l.lines.map((x) => x.text).join('\n'))
   const raws = new Map<number, Raw>() // 刚搜到的歌词，用户挑中后直接用
   const going = new Map<string, Promise<Lesson>>()
@@ -48,12 +53,34 @@ export function makeLessons({ db, json, fetch, emit, provider, pick, texts, sha1
     db.putLesson(id, { lyrics, fixes: old?.fixes ?? {}, now: 0 })
     if (lyrics) {
       const sig = sigOf(lyrics)
-      if (lyrics.zh && !db.versions(id, sig).some((v) => v.kind === 'file')) db.addVersion(id, sig, { kind: 'file', by: '歌词自带译文', model: '', at: Date.now(), zh: lyrics.zh })
+      if (lyrics.zh && !db.versions(id, sig).some((v) => v.kind === 'file')) {
+        const by = lyrics.from === 'netease' ? '网易云翻译' : lyrics.from === 'qqmusic' ? 'QQ 音乐翻译' : '歌词自带译文'
+        db.addVersion(id, sig, { kind: 'file', by, model: '', at: Date.now(), zh: lyrics.zh })
+      }
       const list = db.versions(id, sig)
       const now = list.some((v) => v.id === old?.now) ? old!.now : (list[0]?.id ?? 0)
       db.putLesson(id, { lyrics, fixes: old?.fixes ?? {}, now })
     }
     return read(id)!
+  }
+
+  async function fetchFromPlatform(id: string, title?: string, artist?: string): Promise<Lyrics | null> {
+    if (!platformLyric) return null
+    const row = db.song(id)
+    const extra = songIdsOf?.(id)
+    const musicId = neteaseSongId(id) ?? row?.musicId ?? extra?.musicId
+    const qqMid = qqSongMid(id) ?? row?.qqMid ?? extra?.qqMid
+    const qqSongId = row?.qqSongId ?? extra?.qqSongId
+    if (!musicId && !qqMid && !qqSongId) return null
+    try {
+      const r = await platformLyric({ id, musicId, qqMid, qqSongId })
+      if (!r || r.pureMusic || !r.lrc.trim()) return null
+      const label = r.from === 'qqmusic' ? 'QQ 音乐' : '网易云音乐'
+      const note = [title, artist].filter(Boolean).join(' · ') || label
+      return mergeBilingualLyrics(r.lrc, r.tlyric, r.from, note)
+    } catch {
+      return null
+    }
   }
 
   async function match(m: Meta): Promise<Lyrics | null> {
@@ -66,6 +93,8 @@ export function makeLessons({ db, json, fetch, emit, provider, pick, texts, sha1
       if (tag?.lines[0].t !== null && tag) return tag
       spare ??= tag
     }
+    const onlineLrc = await fetchFromPlatform(m.id, m.title, m.artist)
+    if (onlineLrc) return onlineLrc
     const hits = await searchLyrics(json, m)
     for (const h of hits) raws.set(h.raw.id, h.raw)
     const best = hits.find(good)
@@ -157,6 +186,12 @@ export function makeLessons({ db, json, fetch, emit, provider, pick, texts, sha1
       const m = await freeText(json, word, lang)
       db.putNote(key, m)
       return m
+    },
+    async platformFetchLyrics(id) {
+      const song = db.song(id)
+      const lyrics = await fetchFromPlatform(id, song?.title, song?.artist)
+      if (!lyrics) throw new Error('该平台没有找到这首歌的歌词（可能是纯音乐或缺少歌曲编号）。')
+      return put(id, lyrics)
     },
   }
 }

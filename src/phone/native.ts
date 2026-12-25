@@ -1,5 +1,6 @@
 // 手机版的 window.native。查歌、歌词、AI 和音乐库用的是和电脑版同一份代码（src/host），这里只接上手机的数据库、文件和网络。
 import type { Calls, Events, Native } from '../core/api'
+import { EMPTY_ACCOUNTS } from '../core/platforms'
 import { LANG_TAG } from '../core/words'
 import { makeDb, type Sql } from '../host/db'
 import { extOf, MIME } from '../host/files'
@@ -117,6 +118,8 @@ const calls: Calls = {
     return null
   },
   voices: async () => [], voicePacks: async () => [], addVoice: no, voiceSettings: no, reveal: no, importPaths: no, setDownloadDir: no, split: no, band: no, bandOf: async () => null, keepBand: no, syncInvite: no, follow: async () => {}, lookup: async () => null, control: async () => {}, openLocked: no,
+  platformStatus: async () => EMPTY_ACCOUNTS, platformQrCreate: no, platformQrCheck: no, platformCookieLogin: no, platformLogout: no, platformDaily: no, platformPlaylists: no, platformPlaylistTracks: no, streamDownload: no, streamCancelDownload: no, streamRetryFailed: no, streamClearDownload: no,
+  convertPick: no, convertAddPaths: no, convertRemove: no, convertClear: no, convertSetEkey: no, convertPickOutDir: no, convertStart: no, convertCancel: no, convertRetryFailed: no, convertExportLog: no, convertReveal: no, convertPreparePreview: no,
 }
 /** 出错时换成用户看得懂的话，和电脑版一样。 */
 const safe = Object.fromEntries(Object.entries(calls).map(([name, fn]) => [name, async (...a: never[]) => {

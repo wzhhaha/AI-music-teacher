@@ -4,6 +4,7 @@ import { has, keep, native, phone, trackById } from './catalog'
 import type { Provider } from './core/ai'
 import type { ImportItem } from './core/api'
 import type { PackId, PackState } from './core/packs'
+import type { ConvertOptions, PlatformId, StreamQuality } from './core/platforms'
 import { fitSong, fitTo, type Range, type Tone } from './core/pitch'
 import type { Folder, Peer, Score, Slip, Vocab } from './core/sync'
 import type { Lang } from './core/words'
@@ -55,6 +56,9 @@ interface Data {
   versions: Record<string, { list: ('mt' | 'ai')[]; now: 'mt' | 'ai' }>
   assign: Record<string, string>
   quality: string
+  streamPlayQuality: StreamQuality
+  streamDownloadQuality: StreamQuality
+  convertOptions: ConvertOptions
   tts: 'auto' | 'system' | 'cloud'
   align: Record<string, number> // 跟随播放时，每个播放器手动对齐的秒数
   range: Range | null // 测出来的音域
@@ -76,7 +80,7 @@ interface Data {
 }
 interface Ui {
   toast: { id: number; text: string } | null
-  modal: null | { type: 'licenses' } | { type: 'voice'; lang: Lang; text?: string } | { type: 'pair' } | { type: 'scan' } | { type: 'fromPc' } | { type: 'link'; url: string } | { type: 'unpair'; peer: Peer } | { type: 'folder'; track?: string } | { type: 'find'; track: string } | { type: 'import' } | { type: 'delete'; folder: string } | { type: 'provider'; edit?: Provider; say?: Lang } | { type: 'tune' } | { type: 'forget'; track: string } | { type: 'lyrics'; track: string; tab: 'search' | 'text' }
+  modal: null | { type: 'licenses' } | { type: 'voice'; lang: Lang; text?: string } | { type: 'pair' } | { type: 'scan' } | { type: 'fromPc' } | { type: 'link'; url: string } | { type: 'unpair'; peer: Peer } | { type: 'folder'; track?: string } | { type: 'find'; track: string } | { type: 'import' } | { type: 'delete'; folder: string } | { type: 'provider'; edit?: Provider; say?: Lang } | { type: 'tune' } | { type: 'forget'; track: string } | { type: 'lyrics'; track: string; tab: 'search' | 'text' } | { type: 'platformLogin'; platform: PlatformId } | { type: 'ekey'; taskId: string; title: string }
   imports: ImportItem[] | null // 最近一次导入的结果
   importing: { done: number; total: number } | null
   themeOpen: boolean
@@ -144,6 +148,17 @@ export const useApp = create<Data & Ui & Actions>()(
       versions: native ? ({} as Data['versions']) : { ja1: { list: ['mt', 'ai'], now: 'ai' } },
       assign: { translate: native ? 'free' : 'a', explain: native ? '' : 'a', find: native ? '' : 'b', listen: 'local', speak: 'auto', sing: 'local' },
       quality: 'high',
+      streamPlayQuality: 'lossless',
+      streamDownloadQuality: 'lossless',
+      convertOptions: {
+        outputMode: 'custom',
+        outputDir: '',
+        preserveStructure: true,
+        namingMode: 'artist-title',
+        skipExisting: true,
+        writeMetadata: true,
+        autoImport: true,
+      },
       tts: 'auto',
       range: null,
       sung: {},

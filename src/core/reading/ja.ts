@@ -24,6 +24,7 @@ const WORDS = new Map(Object.entries<string>({
 /** 词典不认识的写法，换成它认识的同音写法再分词；显示仍用原文。 */
 const SPELL: [RegExp, string][] = [
   [/彷徨(?=[わいうえおっ])/g, 'さまよ'], [/揺蕩(?=[わいうえおっ])/g, 'たゆた'], [/(?:微笑|嗤)(?=[わいうえおっ])/g, '笑'],
+  [/響(?=め[かきくけこい])/g, 'どよ'], [/騒(?=め[かきくけこい])/g, 'ざわ'], [/眩(?=め[かきくけこい])/g, 'くる'],
   [/煌(?=[かきくけこい])/g, '煌め'], [/失(?=く)/g, '亡'], [/千切(?=れ)/g, 'ちぎ'], [/変(?=われ[るたてばなず])/g, '替'],
   [/愛お(?=し)/g, 'いとお'], [/黄昏(?=れ)/g, 'たそが'], [/貴女/g, '貴方'], [/(?<=って)なん(?=だ)/g, '何'],
 ]
@@ -326,8 +327,8 @@ function sticks(a: Tok, b: Tok, next: Tok | undefined, cells: Cell[]): boolean {
       if (/ダ|デス/.test(b.type)) return a.t === 'ん'
       return !ALONE.test(b.base) && (flexes(a) || (a.t === 'じゃ' && b.base === 'ない'))
     case '動詞':
-      // 舞い落ちる、駆け上がる：词典没收的复合动词
-      if (b.sub === '自立') return isVerb(a) && a.form === '連用形' && /.[ぁ-ゖ]$/.test(a.t) && isHan.test(b.t[0])
+      // 舞い落ちる、駆け上がる：词典没收的复合动词（非自立/接尾的残段不能往前合并）
+      if (b.sub === '自立') return isVerb(a) && a.sub === '自立' && a.form === '連用形' && /.[ぁ-ゖ]$/.test(a.t) && isHan.test(b.t[0])
       if (b.base === 'すぎる' && (flexes(a) || a.stem)) return true // 眩しすぎる
       return b.sub === '接尾' || (b.sub === '非自立' && isVerb(a) && (a.form === '連用形' || SHORT.test(b.base)))
     case '形容詞':
@@ -381,8 +382,8 @@ function label(group: Tok[], before?: Tok, after?: Tok): string {
   // 名词后面接がる、っぽい 时，词性跟着后面走；届きそう 的“届き”会被当成名词
   const pos = head.pos !== '名詞' || last.sub !== '接尾' ? head.pos : isLike(last) ? '動詞' : last.pos
   const kind = head.t === 'ん' || head.t === 'じゃ' ? '助动词' : head.sub === '形容動詞語幹' ? '形容动词' : (POS[pos] ?? '名词')
-  // 終わりを、強がりばかり：连用形直接跟助词，作名词用
-  if (isVerb(head) && last === head && head.form === '連用形' && /^(?:が|を|の|は|も|ばかり|だけ)$/.test(after?.t ?? '')) return '名词'
+  // 終わりを、煌めきと、強がりばかり：连用形直接跟助词，作名词用
+  if (isVerb(head) && last === head && head.form === '連用形' && /^(?:が|を|の|は|も|と|ばかり|だけ)$/.test(after?.t ?? '')) return '名词'
   // 笑って|いた：跟在て形后面的动词只起辅助作用
   if (isVerb(head) && head.sub === '非自立') return '助动词'
   if (!/^[动形助]/.test(kind)) return kind

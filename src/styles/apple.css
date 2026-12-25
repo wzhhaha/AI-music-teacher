@@ -50,4 +50,5 @@
 [data-theme='apple'] .line-acts { box-shadow: var(--rim); border-radius: 99px; backdrop-filter: blur(20px); }
 [data-theme='apple'] .bigcover .cover { --cover-r: 18px; box-shadow: 0 34px 80px color-mix(in srgb, var(--accent) 34%, rgb(0 0 0 / 0.34)), 0 4px 14px rgb(0 0 0 / 0.14); }
 [data-theme='apple'] :is(.covers, .resume-main, .song-head, .folder-head) .cover { box-shadow: 0 8px 24px rgb(20 20 50 / 0.18); }
+[data-theme='apple'] .account-pill { box-shadow: var(--rim); }
 [data-theme='apple'] .drawer { margin: 12px; border-radius: 26px; }

@@ -2,6 +2,7 @@
 import { ask, listModels, VENDORS, type Kind, type Provider } from '../core/ai'
 import type { Calls, Events } from '../core/api'
 import { findSong, siteOf } from '../core/find'
+import type { PlatformId } from '../core/platforms'
 import { score, tokens, type Found } from '../core/song'
 import { makeSources, type Json } from '../core/sources'
 import type { Db } from './db'
@@ -15,6 +16,8 @@ interface Deps {
   /** 用系统的加密保存 Key。 */
   seal: (key: string) => Promise<Uint8Array | string>
   unseal: (secret: Uint8Array | string) => Promise<string>
+  /** 可选：双平台（网易云 / QQ 音乐）直连搜索。 */
+  platformSearch?: (platform: PlatformId, q: string) => Promise<Found[]>
 }
 type Part = 'search' | 'trending' | 'saveProvider' | 'removeProvider' | 'testProvider' | 'models' | 'findDirect' | 'findAi'
 
@@ -31,7 +34,7 @@ export const makeJson = (fetch: typeof globalThis.fetch): Json => async (url) =>
   }
 }
 
-export function makeOnline({ db, lib, fetch: fetcher, emit, seal, unseal: open }: Deps) {
+export function makeOnline({ db, lib, fetch: fetcher, emit, seal, unseal: open, platformSearch }: Deps) {
   const json = makeJson(fetcher)
   const sources = makeSources(json)
   async function unseal(id: string) {
@@ -86,7 +89,14 @@ export function makeOnline({ db, lib, fetch: fetcher, emit, seal, unseal: open }
   const same = (s: Found, t: Found) => score(tokens(s.title), t.title, '') > 0
 
   const calls: Pick<Calls, Part> = {
-    search: async (q, from) => lib.note(await sources.search(q, from)),
+    search: async (q, from) =>
+      lib.note(
+        from === 'netease' || from === 'qqmusic'
+          ? platformSearch
+            ? await platformSearch(from, q)
+            : []
+          : await sources.search(q, from),
+      ),
     trending: async () => lib.note(await sources.trending()),
     async saveProvider(p) {
       const key = await keyOf(p)
@@ -108,12 +118,23 @@ export function makeOnline({ db, lib, fetch: fetcher, emit, seal, unseal: open }
       const key = await keyOf(p)
       return listModels({ id: 'list', ...clean(p, true) }, key, fetcher, AbortSignal.timeout(30000))
     },
-    /** 不花钱的一步：直接到两个可下载的音源里找同名的歌。 */
+    /** 不花钱的一步：直接到网易云、QQ 音乐及两个公开音源里找同名的歌。 */
     async findDirect(id) {
       const s = need(id)
-      const lists = await Promise.allSettled((['archive', 'audius'] as const).map((x) => sources.search(s.title, x)))
+      const q = `${s.title} ${s.artist !== '未知歌手' ? s.artist : ''}`.trim()
+      const tasks: Promise<Found[]>[] = [
+        ...(platformSearch ? [platformSearch('netease', q), platformSearch('qqmusic', q)] : []),
+        ...(['archive', 'audius'] as const).map((x) => sources.search(s.title, x)),
+      ]
+      const lists = await Promise.allSettled(tasks)
       if (lists.every((x) => x.status === 'rejected')) throw new Error('连不上音源网站，请检查网络。')
-      return lib.note(lists.flatMap((x) => (x.status === 'fulfilled' ? x.value : [])).filter((t) => t.id !== s.id && same(s, t)).slice(0, 6))
+      const seenIds = new Set<string>()
+      return lib.note(
+        lists
+          .flatMap((x) => (x.status === 'fulfilled' ? x.value : []))
+          .filter((t) => t.id !== s.id && same(s, t) && !seenIds.has(t.id) && !!seenIds.add(t.id))
+          .slice(0, 12),
+      )
     },
     async findAi(id, provider) {
       const s = need(id)

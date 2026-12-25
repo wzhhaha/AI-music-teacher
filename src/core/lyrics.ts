@@ -9,7 +9,7 @@ export interface LyricLine {
   end?: number // 唱完的秒数，来源提供时才有
   marks?: [number, number][] // 逐字时间：[第几个字符, 秒]
 }
-export type LyricFrom = 'lrclib' | 'file' | 'tag' | 'paste'
+export type LyricFrom = 'lrclib' | 'netease' | 'qqmusic' | 'file' | 'tag' | 'paste'
 /** 保存在本机的一首歌的歌词。 */
 export interface Lyrics {
   from: LyricFrom
@@ -89,6 +89,46 @@ export function parseLyrics(raw: string): { lines: LyricLine[]; zh?: Record<stri
     else lines.push(l)
   }
   return { lines, ...(Object.keys(zh).length > lines.length / 3 && { zh }) }
+}
+
+const unescapeHtml = (s: string) =>
+  s
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+
+/** 合并网易云 / QQ 音乐原文 LRC 与中文翻译 tlyric（500ms 容差对齐，复用本项目的语言判断与制作人员行过滤）。 */
+export function mergeBilingualLyrics(rawLrc: string, rawTLrc: string, from: 'netease' | 'qqmusic' = 'netease', note = ''): Lyrics | null {
+  const cleanLrc = unescapeHtml(rawLrc || '')
+  const cleanTLrc = unescapeHtml(rawTLrc || '')
+  const main = parseLyrics(cleanLrc)
+  if (!main.lines.length) return null
+  const trans = cleanTLrc ? parseLyrics(cleanTLrc).lines.filter((l) => l.t !== null && l.text !== '//') : []
+  const zh: Record<string, string> = { ...(main.zh ?? {}) }
+  if (trans.length) {
+    let tIdx = 0
+    for (const line of main.lines) {
+      if (line.t === null) continue
+      while (tIdx < trans.length && trans[tIdx].t! < line.t - 0.5) tIdx++
+      if (tIdx < trans.length && Math.abs(trans[tIdx].t! - line.t) <= 0.5) {
+        if (trans[tIdx].text && trans[tIdx].text !== line.text && trans[tIdx].text !== '//') {
+          zh[line.text] = trans[tIdx].text
+        }
+        tIdx++
+      }
+    }
+  }
+  return {
+    from,
+    note: note || (from === 'qqmusic' ? 'QQ 音乐' : '网易云音乐'),
+    lines: main.lines,
+    offset: 0,
+    ...langOf(main.lines),
+    ...(Object.keys(zh).length > 0 && { zh }),
+  }
 }
 
 /** LRCLIB 的逐字格式（YAML 的一个小子集）。格式不符时返回空，改用普通 LRC。 */

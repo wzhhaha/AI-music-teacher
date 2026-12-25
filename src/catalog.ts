@@ -138,7 +138,7 @@ native?.on('songs', (list) => {
 native?.on('gone', (ids) => useCatalog.setState((s) => ({ library: s.library.filter((id) => !ids.includes(id)) })))
 /** 收藏或播放网上的歌时，把它存进音乐库。 */
 export function keep(id: string) {
-  if (!native || demo.has(id) || id.startsWith('fo:')) return
+  if (!native || demo.has(id) || id.startsWith('fo:') || id.startsWith('cvt:')) return
   void native.keep(id)
   useCatalog.setState((s) => (s.library.includes(id) ? s : { library: [id, ...s.library] }))
 }

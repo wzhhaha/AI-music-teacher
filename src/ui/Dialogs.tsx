@@ -9,6 +9,7 @@ import type { Song } from '../core/song'
 import { SAY } from '../core/speech'
 import { LANG_NAME, type Lang } from '../core/words'
 import { LANG_TAG } from '../data/songs'
+import { isConvertible } from '../host/files'
 import { startFollow, stopFollow } from '../player'
 import { loadVoicePacks, speak, useVoicePacks } from '../speech'
 import { go, runImport, useApp, usePackOn, usePaths, useProviders } from '../store'
@@ -49,6 +50,19 @@ export function ImportDialog() {
   if (!native) return <OnlyDesktop title="导入音乐" />
   const of = (state: ImportItem['state']) => (items ?? []).filter((x) => x.state === state)
   const [added, known, locked, bad] = [of('added'), of('known'), of('locked'), of('bad')]
+  const convertible = locked.filter((x) => isConvertible(x.path ?? x.name))
+  const otherLocked = locked.filter((x) => !isConvertible(x.path ?? x.name))
+  const sendToConvert = async (targets: ImportItem[]) => {
+    const paths = targets.map((x) => x.path).filter((p): p is string => Boolean(p))
+    if (!paths.length) return
+    try {
+      await native!.convertAddPaths(paths)
+      close()
+      go('convert')
+    } catch (e) {
+      useApp.getState().say((e as Error).message)
+    }
+  }
   // 先开始跟随，再让原来的客户端放这首歌
   const listen = async (x: ImportItem) => {
     startFollow()
@@ -74,7 +88,7 @@ export function ImportDialog() {
         <div className="drop">
           <Icon n="upload" />
           <b>{phone ? '把手机里的歌加进来' : '把音乐文件或文件夹拖进来'}</b>
-          <small>支持 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS。文件留在原处，不会复制。{phone && '扫描过的地方，以后放进去的新歌会自动加入。'}</small>
+          <small>支持 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS；网易云 .ncm 与 QQ 音乐 .qmc* / .mflac / .mgg 可一键送往内置无损转换。{phone && '扫描过的地方，以后放进去的新歌会自动加入。'}</small>
           {phone ? <PhoneImport /> : <div className="row">
             <Btn icon="lyrics" kind="main" onClick={() => void runImport(() => native!.pick('files'))}>选择文件</Btn>
             <Btn icon="folder" onClick={() => void runImport(() => native!.pick('folder'))}>选择文件夹</Btn>
@@ -90,17 +104,40 @@ export function ImportDialog() {
             {bad.length > 0 && <span className="tag warn">不能导入 {bad.length} 个</span>}
           </p>
           <ul className="find imports">
-            {locked.length > 0 && (
+            {convertible.length > 0 && (
+              <li className="warn">
+                <Icon n="disc" />
+                <div>
+                  <b>发现 {convertible.length} 个网易云 / QQ 音乐加密文件，可内置无损解壳还原</b>
+                  <p>{phone ? '电脑版支持内置无损解壳还原为标准 FLAC / MP3，也可直接通过在线搜索播放。' : '支持零重新编码无损还原为标准 FLAC / MP3 / OGG 并自动写入封面与元数据，转换后可自动入库。'}</p>
+                  {!phone && (
+                    <div className="row">
+                      <Btn icon="disc" kind="main" onClick={() => void sendToConvert(convertible)}>全部送到无损转换 ({convertible.length})</Btn>
+                      <Btn icon="link" onClick={() => (close(), startFollow(), go('learn'))}>或跟随播放</Btn>
+                    </div>
+                  )}
+                </div>
+              </li>
+            )}
+            {convertible.slice(0, 60).map((x) => (
+              <li key={x.name} className="slim">
+                <Icon n="disc" />
+                <div><b>{x.title}</b><p>{x.artist || x.name}</p></div>
+                {!phone && <Btn icon="disc" kind="main" onClick={() => void sendToConvert([x])}>无损转换</Btn>}
+                <Btn icon="search" onClick={() => search(x)}>搜这首歌</Btn>
+              </li>
+            ))}
+            {otherLocked.length > 0 && (
               <li className="warn">
                 <Icon n="key" />
                 <div>
-                  <b>{[...new Set(locked.map((x) => x.note))].join('、')}的加密文件，这里不能播放</b>
-                  <p>{phone ? '可以导入同一首歌的 MP3 或 FLAC，或者搜一搜有没有授权的版本。电脑版可以跟着网易云等播放器同步歌词。' : '点“打开”会用电脑上的默认程序播放，这边跟着同步。也可以导入同一首歌的 MP3 或 FLAC，或者搜一搜有没有授权的版本。'}</p>
+                  <b>{[...new Set(otherLocked.map((x) => x.note))].join('、')}的加密文件，暂不能直接播放</b>
+                  <p>{phone ? '可以导入同一首歌的 MP3 或 FLAC，或者搜一搜有没有其他版本。' : '点“打开”会用电脑上的默认程序播放，这边跟着同步；也可以直接在发现页搜索网易云 / QQ 音乐版本。'}</p>
                   {!phone && <div className="row"><Btn icon="link" onClick={() => (close(), startFollow(), go('learn'))}>跟随播放</Btn></div>}
                 </div>
               </li>
             )}
-            {locked.slice(0, 60).map((x) => (
+            {otherLocked.slice(0, 60).map((x) => (
               <li key={x.name} className="slim"><Icon n="key" /><div><b>{x.title}</b><p>{x.artist || x.name}</p></div>{!phone && <Btn icon="play" fill onClick={() => void listen(x)}>打开</Btn>}<Btn icon="search" onClick={() => search(x)}>搜这首歌</Btn></li>
             ))}
             {bad.slice(0, 60).map((x) => <li key={x.name} className="warn slim"><Icon n="x" /><div><b>{x.name}</b><p>{x.note}</p></div></li>)}
@@ -152,11 +189,11 @@ export function FindDialog({ id }: { id: string }) {
       <div className="find-head"><Cover track={song} small /><div><b lang={LANG_TAG[song.lang]}>{song.title}</b><small>{byline(song)}</small></div></div>
       <h3 className="sub">可以直接播放的同名歌曲</h3>
       {direct === null ? (
-        <p className="searching slim" role="status"><Icon n="search" />正在查 Internet Archive 和 Audius…</p>
+        <p className="searching slim" role="status"><Icon n="search" />正在查网易云音乐、QQ 音乐、Internet Archive 和 Audius…</p>
       ) : songs.length ? (
         <ul className="tracks flat">{songs.map((s) => <TrackRow key={s.id} id={s.id} />)}</ul>
       ) : (
-        <p className="dialog-text">{typeof direct === 'string' ? direct : '这两个网站上没有同名的歌。流行歌一般要去正版商店买，可以让 AI 帮你找。'}</p>
+        <p className="dialog-text">{typeof direct === 'string' ? direct : '网易云、QQ 音乐和公开音源里暂时没有同名的歌，可以让 AI 帮你联网找。'}</p>
       )}
       {songs.length > 0 && <p className="dialog-text">同名不一定是原唱，先听一下再下载。</p>}
 

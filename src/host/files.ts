@@ -5,17 +5,22 @@ import type { Found, Quality, Tier } from '../core/song'
 export const MIME: Record<string, string> = {
   mp3: 'audio/mpeg', flac: 'audio/flac', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg',
 }
-/** 各家客户端的加密格式。只识别并说明，不解密。 */
+/** 各家客户端的加密格式。网易云 .ncm 与 QQ 音乐 QMCv1/QMCv2 支持内置无损解壳转换，其余格式仅识别并说明。 */
 const LOCKED: Record<string, string> = {
-  ncm: '网易云音乐', qmc0: 'QQ 音乐', qmc3: 'QQ 音乐', qmcflac: 'QQ 音乐', qmcogg: 'QQ 音乐', mflac: 'QQ 音乐', mflac0: 'QQ 音乐', mgg: 'QQ 音乐', mgg1: 'QQ 音乐',
+  ncm: '网易云音乐',
+  qmc0: 'QQ 音乐', qmc3: 'QQ 音乐', qmcflac: 'QQ 音乐', qmcogg: 'QQ 音乐',
+  bkcmp3: 'QQ 音乐', bkcflac: 'QQ 音乐', tkm: 'QQ 音乐',
+  mflac: 'QQ 音乐', mflac0: 'QQ 音乐', mgg: 'QQ 音乐', mgg1: 'QQ 音乐',
   kgm: '酷狗音乐', kgma: '酷狗音乐', vpr: '酷狗音乐', kwm: '酷我音乐',
 }
+export const CONVERTIBLE_EXTS = new Set(['ncm', 'qmc0', 'qmc3', 'qmcflac', 'qmcogg', 'bkcmp3', 'bkcflac', 'tkm', 'mflac', 'mflac0', 'mgg', 'mgg1'])
 const OTHER = new Set(['wma', 'ape', 'aiff', 'aif', 'dsf', 'dff', 'wv', 'tak', 'tta', 'amr', 'mid', 'midi'])
 
 /** 路径里最后一段，不管用的是哪种斜杠。 */
 export const nameOf = (path: string) => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
 export const extOf = (path: string) => /[^.]\.([^.]+)$/.exec(nameOf(path))?.[1].toLowerCase() ?? ''
 export const lockedBy = (path: string) => LOCKED[extOf(path)]
+export const isConvertible = (path: string) => CONVERTIBLE_EXTS.has(extOf(path))
 export const isAudio = (path: string) => extOf(path) in MIME
 export const isKnown = (path: string) => isAudio(path) || !!lockedBy(path) || OTHER.has(extOf(path))
 

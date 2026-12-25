@@ -4,8 +4,10 @@ import { VENDORS } from '../core/ai'
 import { DESK } from '../core/desk'
 import { HEAR, SAY } from '../core/speech'
 import { LANG_NAME, type Lang } from '../core/words'
+import { PLATFORM_NAME, qualityToTier, STREAM_QUALITIES, type PlatformId, type StreamQuality } from '../core/platforms'
 import { listMics, record, type Recording } from '../lib/mic'
 import { startFollow, stopFollow, useFollow, useFollowed } from '../player'
+import { remoteImgUrl, usePlatforms } from '../platforms'
 import { go, player, PROVIDERS, runImport, useApp, usePackOn, usePaths, useProviders } from '../store'
 import { hearers, loadVoicePacks, readable, readerOf, sayers, SUNG, useVoicePacks } from '../speech'
 import { attempt, Btn, Row, Seg, Select, Slider, Switch } from '../ui/bits'
@@ -15,6 +17,8 @@ import { SyncRows } from '../ui/Sync'
 import { FontSizes } from './Learn'
 
 const SOURCES = [
+  ['网易云音乐', '官方 EAPI 协议直连（本机客户端签名，不经第三方后端）', 'https://music.163.com', '自有账号权益'],
+  ['QQ 音乐', '官方 musicu.fcg 协议直连（本机客户端签名，不经第三方后端）', 'https://y.qq.com', '自有账号权益'],
   ['日语词典', '@langle/ja-zh（维基词典、JMdict 等）', 'https://www.npmjs.com/package/@langle/ja-zh', 'CC BY-SA 4.0'],
   ['韩语词典', '韩国国立国语院 韩国语基础词典', 'https://krdict.korean.go.kr', 'CC BY-SA 2.0 KR'],
   ['英语词典', 'ECDICT', 'https://github.com/skywind3000/ECDICT', 'MIT'],
@@ -225,14 +229,58 @@ function DeskRows() {
   )
 }
 
+function PlatformAccountsRows() {
+  const accounts = usePlatforms((s) => s.accounts)
+  const { set, say } = useApp.getState()
+  const logout = async (p: PlatformId) => {
+    try {
+      await native!.platformLogout(p)
+      say(`已退出${PLATFORM_NAME[p]}账号`)
+    } catch (e) {
+      say((e as Error).message)
+    }
+  }
+  return (
+    <ul className="providers platform-accounts">
+      {(['netease', 'qqmusic'] as const).map((p) => {
+        const acc = accounts[p]
+        const u = acc.user
+        return (
+          <li key={p}>
+            {u?.avatarUrl ? (
+              <img className="avatar" src={remoteImgUrl(u.avatarUrl)} alt="" />
+            ) : (
+              <i className={'prov-dot plat-' + p}>{p === 'netease' ? '云' : 'Q'}</i>
+            )}
+            <span>
+              <b>{PLATFORM_NAME[p]}{u ? ` · ${u.nickname}` : ''}</b>
+              <small>{u ? `${u.vipLabel}${u.signature ? ` · ${u.signature}` : ''}` : '未登录 · 支持扫码或粘贴 Cookie，凭证仅加密存在本机'}</small>
+            </span>
+            {u && <span className={'tag' + (u.vipType > 0 ? ' good' : '')}>{u.vipLabel}</span>}
+            {u ? (
+              <div className="row">
+                <Btn onClick={() => set({ modal: { type: 'platformLogin', platform: p } })}>切换</Btn>
+                <Btn danger onClick={() => void logout(p)}>退出</Btn>
+              </div>
+            ) : (
+              <Btn kind="main" icon="scan" onClick={() => set({ modal: { type: 'platformLogin', platform: p } })}>登录</Btn>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 export function Settings() {
-  const { assign, quality, theme, layers } = useApp()
+  const { assign, quality, streamPlayQuality, streamDownloadQuality, theme, layers } = useApp()
   const { set, layer } = useApp.getState()
+  const qualityOptions = STREAM_QUALITIES.map((q): [StreamQuality, string] => [q.id, `${q.name}（${q.short}）`])
   return (
     <div className="page settings">
       <header className="page-head"><h1>设置</h1></header>
       <nav className="me-links">
-        {([['voice', 'wave', '我的声音'], ['vocab', 'cards', '生词本'], ['progress', 'flag', '学习进度']] as [string, IconName, string][]).map(([to, icon, name]) => (
+        {([['voice', 'wave', '我的声音'], ['vocab', 'cards', '生词本'], ['progress', 'flag', '学习进度'], ['convert', 'disc', '无损转换']] as [string, IconName, string][]).map(([to, icon, name]) => (
           <button key={to} type="button" className="panel" onClick={() => go(to)}>
             <Icon n={icon} />
             {name}
@@ -240,6 +288,12 @@ export function Settings() {
           </button>
         ))}
       </nav>
+
+      {native && !phone && (
+        <Section title="在线曲库账号" hint="直连官方接口获取每日推荐、个人歌单、同步双语歌词与对应会员音质；登录凭证仅用系统加密存在本机，不会跨设备同步。">
+          <PlatformAccountsRows />
+        </Section>
+      )}
 
       <Section title="AI 接口" hint="可以添加多家，下面每项功能单独选用">
         {native ? <RealProviders /> : (
@@ -284,8 +338,24 @@ export function Settings() {
       </Section>
 
       <Section title="播放与下载">
-        <Row icon="headphones" name="默认音质" hint="音源没有这一档时，自动用最接近的">
-          <Seg label="默认音质" value={quality} onChange={(v) => (set({ quality: v }), player.quality(v))} options={[['flac', '无损'], ['high', '高品质'], ['std', '标准']]} />
+        <Row icon="headphones" name="默认在线播放音质" hint="网易云与 QQ 音乐共用 8 档音质，永久记住；无权获取时自动降级">
+          <Select
+            label="默认在线播放音质"
+            value={streamPlayQuality}
+            options={qualityOptions}
+            onChange={(v) => player.streamQuality(v)}
+          />
+        </Row>
+        <Row icon="download" name="默认下载音质" hint="单曲、多选与整张歌单下载均使用此档位，下载后自动入库">
+          <Select
+            label="默认下载音质"
+            value={streamDownloadQuality}
+            options={qualityOptions}
+            onChange={(v) => set({ streamDownloadQuality: v, quality: qualityToTier(v) })}
+          />
+        </Row>
+        <Row icon="wave" name="公开音源默认音质" hint="Internet Archive / Audius 无此档时自动选用最接近音质">
+          <Seg label="公开音源默认音质" value={quality} onChange={(v) => (set({ quality: v }), player.quality(v))} options={[['flac', '无损'], ['high', '高品质'], ['std', '标准']]} />
         </Row>
         {native ? <RealFolders /> : <Row icon="download" name="下载、自动扫描和跟随播放" hint="这些功能要在电脑版里用" />}
       </Section>

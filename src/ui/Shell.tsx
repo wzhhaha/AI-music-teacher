@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { byline, native, phone, trackById, useTrack } from '../catalog'
+import { platformOfSongId, qualityForPlatform, STREAM_QUALITIES, STREAM_QUALITY_MAP } from '../core/platforms'
 import { LANG_NAME, LANG_TAG, timingOf } from '../data/songs'
 import { BGS, bgsOf, THEMES } from '../data/themes'
+import { formatBitrate, usePlatforms } from '../platforms'
 import { embedded, go, lineAt, player, shiftName, useApp, usePlayer, useRoute } from '../store'
 import { Words } from '../pages/Learn'
+import { EkeyModal } from '../pages/Convert'
 import { nudge, startFollow, stopFollow, useFollow, useFollowed } from '../player'
 import { Btn, Dialog, FolderMenu, Heart, mmss, Pop, Seg, Slider, Switch } from './bits'
 import { Cover } from './Cover'
 import { FindDialog, ForgetDialog, ImportDialog, ProviderDialog, LicensesDialog, TuneDialog, VoiceDialog } from './Dialogs'
 import { LyricsDialog } from './LyricsDialog'
+import { PlatformLoginDialog } from './PlatformLogin'
 import { FromPc, LinkDialog, PairDialog, ScanDialog, UnpairDialog } from './Sync'
 import { Icon, type IconName } from './Icon'
 import { useLayer } from './layers'
@@ -19,6 +23,7 @@ const NAV: [string, IconName, string][] = [
   ['practice', 'mic', '跟唱'],
   ['voice', 'wave', '我的声音'],
   ['library', 'library', '音乐库'],
+  ['convert', 'disc', '无损转换'],
   ['vocab', 'cards', '生词本'],
   ['progress', 'flag', '学习进度'],
   ['settings', 'gear', '设置'],
@@ -175,12 +180,20 @@ function FollowMenu() {
 export function PlayerBar() {
   const { trackId, playing, loading, rate, key, loop, volume, mode, tier } = usePlayer()
   const active = usePlayer(lineAt)
-  const { quality, desk, vocal } = useApp()
+  const { quality, streamPlayQuality, desk, vocal } = useApp()
   const track = useTrack(trackId)
   const follow = useFollow((s) => s.on)
+  const playMeta = usePlatforms((s) => s.playMeta[trackId])
+  const platform = platformOfSongId(trackId)
   const { set } = useApp.getState()
   const q = track.qualities.find((x) => x.id === (track.real ? tier || quality : quality)) ?? track.qualities[0]
   const [modeIcon, modeName, nextMode] = MODES[mode]
+  const streamBtnText = playMeta
+    ? `${playMeta.isTrial ? '试听 · ' : ''}${playMeta.actualName}`
+    : STREAM_QUALITY_MAP[streamPlayQuality]?.short ?? '无损'
+  const streamTip = playMeta
+    ? `实际返回：${playMeta.actualName} · ${playMeta.type.toUpperCase()}${playMeta.br ? ' · ' + formatBitrate(playMeta.br) : ''}${playMeta.isTrial ? '（仅 30 秒试听片段）' : ''}`
+    : '切换在线播放音质'
   return (
     <footer className="bar">
       <div className="bar-song">
@@ -245,7 +258,39 @@ export function PlayerBar() {
                 </div>
               )}
             </Pop>
-            {q && !phone && (
+            {!phone && platform ? (
+              <Pop width={270} button={(open, toggle) => <Btn on={open} kind="ghost" tip={streamTip} onClick={toggle}>{streamBtnText}</Btn>}>
+                {(close) => (
+                  <div className="menu">
+                    <p className="menu-title">
+                      在线播放音质（自动记住）
+                      {playMeta && (
+                        <small>
+                          当前实际：{playMeta.actualName} · {playMeta.type.toUpperCase()}
+                          {playMeta.br ? ` · ${formatBitrate(playMeta.br)}` : ''}
+                          {playMeta.isTrial ? ' · 30秒试听' : ''}
+                        </small>
+                      )}
+                    </p>
+                    {STREAM_QUALITIES.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="menu-item"
+                        aria-pressed={item.id === streamPlayQuality}
+                        onClick={() => (player.streamQuality(item.id), close())}
+                      >
+                        <span>
+                          {qualityForPlatform(item.id, platform)}
+                          <small>{item.note}</small>
+                        </span>
+                        {item.id === streamPlayQuality && <Icon n="check" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Pop>
+            ) : q && !phone ? (
               <Pop width={240} button={(open, toggle) => <Btn on={open} kind="ghost" onClick={toggle}>{q.name}</Btn>}>
                 {(close) => (
                   <div className="menu">
@@ -259,7 +304,7 @@ export function PlayerBar() {
                   </div>
                 )}
               </Pop>
-            )}
+            ) : null}
             {!phone && <Pop width={200} button={(open, toggle) => <Btn icon="volume" on={open} label="音量" onClick={toggle} />}>
               {() => <div className="menu pad"><p className="menu-title">音量 {Math.round(volume * 100)}</p><Slider label="音量" value={volume * 100} onChange={(v) => player.volume(v / 100)} /></div>}
             </Pop>}
@@ -443,6 +488,8 @@ export function Modals() {
   if (modal.type === 'link') return <LinkDialog key={modal.url} url={modal.url} />
   if (modal.type === 'fromPc') return <FromPc />
   if (modal.type === 'unpair') return <UnpairDialog peer={modal.peer} />
+  if (modal.type === 'platformLogin') return <PlatformLoginDialog key={modal.platform} initial={modal.platform} />
+  if (modal.type === 'ekey') return <EkeyModal taskId={modal.taskId} title={modal.title} />
   if (modal.type === 'folder')
     return (
       <Dialog title="新建收藏夹">

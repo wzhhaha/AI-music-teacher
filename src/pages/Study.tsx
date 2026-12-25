@@ -91,7 +91,7 @@ export function LyricMenu({ track, setMode }: { track: Track; setMode: (m: Mode)
         const then = (f: () => void) => () => (close(), f())
         return (
           <div className="menu">
-            <p className="menu-title">{{ lrclib: 'LRCLIB', file: '歌词文件', tag: '歌曲文件', paste: '手动填写' }[lyrics.from]}{lyrics.note && ` · ${lyrics.note}`}</p>
+            <p className="menu-title">{{ lrclib: 'LRCLIB', netease: '网易云音乐', qqmusic: 'QQ 音乐', file: '歌词文件', tag: '歌曲文件', paste: '手动填写' }[lyrics.from]}{lyrics.note && ` · ${lyrics.note}`}</p>
             {timed ? (
               <>
                 <div className="shift">
@@ -322,5 +322,11 @@ export function useClip(track: Track, line: number, index: number) {
   const seg = timingOf(track).lines[line]
   const w = seg?.words[index]
   if (!w || following || !Number.isFinite(seg.start) || seg.end <= 0 || (track.real && dur && seg.start >= dur)) return null
-  return () => segOf(line) && void player.clip(Math.max(0, w.s), Math.max(w.e, w.s + 0.25) + 0.08, 0.5)
+  const exact = !track.real || Boolean(track.sync?.times[line]?.marks?.length)
+  // 无逐字时间轴时，词的位置是按音节估算的，前后留出缓冲避免切掉词头或词尾
+  const lead = exact ? 0.08 : 0.35
+  const tail = exact ? 0.12 : 0.25
+  const from = Math.max(0, Math.max(seg.start - 0.1, w.s - lead))
+  const to = Math.min(seg.end, Math.max(w.e, w.s + 0.3) + tail)
+  return () => segOf(line) && void player.clip(from, to, 0.5)
 }

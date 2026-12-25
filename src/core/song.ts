@@ -1,6 +1,6 @@
 // 电脑版主程序、界面和以后的手机版共用的歌曲类型。
 
-export type SongSource = 'archive' | 'audius' | 'import' | 'preview' | 'follow'
+export type SongSource = 'archive' | 'audius' | 'import' | 'preview' | 'follow' | 'netease' | 'qqmusic'
 export type Tier = 'flac' | 'high' | 'std' | 'prev'
 
 export interface Quality {
@@ -9,7 +9,7 @@ export interface Quality {
   note: string
 }
 export interface Song {
-  id: string // ia: / au: / it: / lo: / fo: 开头，表示来源
+  id: string // ia: / au: / it: / lo: / fo: / ne: / qq: / cvt: 开头，表示来源
   title: string
   artist: string
   album?: string
@@ -26,6 +26,17 @@ export interface Song {
   away?: boolean // 文件从来不在这里，在配对的另一台设备上
   ours?: boolean // 文件是本软件存下来的，可以由本软件删掉
   problem?: string // 不能播放的原因
+  musicId?: number // 网易云歌曲 ID（在线歌曲或 .ncm 解壳保留）
+  qqMid?: string // QQ 音乐 songmid
+  qqMediaMid?: string // QQ 音乐 strMediaMid
+  qqAlbumMid?: string // QQ 音乐专辑 mid
+  qqSongId?: number // QQ 音乐数字 songid
+  qqSongType?: number // QQ 音乐歌曲类型（GetVkey songtype）
+  qqVs?: string[] // QQ 音乐高音质母带/臻品 media mid 列表（vs[3]=AI00, vs[4]=Q000）
+  isVip?: boolean
+  isPaidAlbum?: boolean
+  hasLossless?: boolean
+  hasHiRes?: boolean
 }
 /** 真实地址只留在主程序里，界面只拿到 Song。 */
 export interface Found extends Song {

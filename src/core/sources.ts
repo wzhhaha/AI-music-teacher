@@ -2,7 +2,7 @@
 import { score, tokens, type Found, type Quality, type Tier } from './song'
 
 export type Json = (url: string) => Promise<any>
-export type OnlineSource = 'archive' | 'audius' | 'preview'
+export type OnlineSource = 'archive' | 'audius' | 'preview' | 'netease' | 'qqmusic'
 const APP = 'app_name=music-app'
 
 export async function pool<T, R>(list: T[], size: number, job: (x: T) => Promise<R>): Promise<R[]> {
@@ -168,6 +168,7 @@ export async function itunesRaw(json: Json, q: string, limit = 20): Promise<any[
 export function makeSources(json: Json) {
   return {
     async search(q: string, from: OnlineSource): Promise<Found[]> {
+      if (from === 'netease' || from === 'qqmusic') return []
       if (from === 'archive') return archive(json, q)
       if (from === 'preview') return (await itunesRaw(json, q)).map(itunesSong).filter(Boolean) as Found[]
       return audiusList(await json(`https://api.audius.co/v1/tracks/search?${new URLSearchParams({ query: q, limit: '25' })}&${APP}`))

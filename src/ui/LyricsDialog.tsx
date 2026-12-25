@@ -15,11 +15,34 @@ const toText = (l?: Lyrics | null) => l?.lines.map((x) => (x.t === null ? '' : s
 
 export function LyricsDialog({ id, tab: first }: { id: string; tab: 'search' | 'text' }) {
   const [tab, setTab] = useState(first)
+  const [fetching, setFetching] = useState(false)
+  const real = trackById(id).real
+  const hasPlatformId = Boolean(real?.musicId || real?.qqMid || id.startsWith('ne:') || id.startsWith('qq:'))
+  const platformLabel = real?.qqMid || id.startsWith('qq:') ? 'QQ 音乐' : '网易云'
+  const fetchOfficial = async () => {
+    if (!native) return
+    setFetching(true)
+    try {
+      await change(id, native.platformFetchLyrics(id))
+      close()
+    } catch (e) {
+      useApp.getState().say((e as Error).message)
+    } finally {
+      setFetching(false)
+    }
+  }
   return (
     <Dialog title="歌词" wide>
       <div className="row spread lyrics-head">
         <Seg label="歌词来源" value={tab} onChange={setTab} options={[['search', '在线搜索'], ['text', '粘贴或修改']]} />
-        <Btn icon="upload" onClick={() => void importLyricsFor(id).then((ok) => ok && close(), (e: Error) => useApp.getState().say(e.message))}>导入文件</Btn>
+        <div className="row">
+          {hasPlatformId && native && (
+            <Btn icon="refresh" disabled={fetching} onClick={() => void fetchOfficial()}>
+              {fetching ? '拉取中…' : `拉取${platformLabel}双语歌词`}
+            </Btn>
+          )}
+          <Btn icon="upload" onClick={() => void importLyricsFor(id).then((ok) => ok && close(), (e: Error) => useApp.getState().say(e.message))}>导入文件</Btn>
+        </div>
       </div>
       {tab === 'search' ? <Search id={id} /> : <Edit id={id} />}
     </Dialog>

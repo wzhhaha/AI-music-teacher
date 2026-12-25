@@ -32,6 +32,8 @@ export const SOURCE_NAME: Record<Source, string> = {
   import: '本地导入',
   preview: '仅 30 秒试听',
   follow: '跟随播放',
+  netease: '网易云音乐',
+  qqmusic: 'QQ 音乐',
 }
 
 type Extra = Partial<Pick<Word, 'p' | 'k' | 'h' | 'n'>>
@@ -218,8 +220,10 @@ export function syllables(word: Word, lang: Lang): number {
   if (lang === 'yue') return word.r.split(' ').length
   if (lang === 'ko') return word.t.length
   if (lang === 'ja') {
-    const n = word.r.match(/[aeiouō]/g)?.length ?? 1
-    return n + (word.r.includes('ō') ? 1 : 0) + (word.h?.includes('soku') ? 1 : 0)
+    const n = word.r.match(/[aeiouāīūēō]/g)?.length ?? 1
+    const long = word.r.match(/[āīūēō]/g)?.length ?? 0
+    const nasal = word.r.match(/n(?![aeiouāīūēōy])/g)?.length ?? 0
+    return n + long + nasal + (word.h?.includes('soku') ? 1 : 0)
   }
   const n = word.r.match(/(aɪ|aʊ|eɪ|oʊ|ɔː|ɑː|ɜː|iː|uː|[ɪeæəʌʊi])/g)?.length ?? 1
   return n + (/(tl|pl|dl|zn)/.test(word.r) ? 1 : 0)

@@ -1,22 +1,27 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { native, phone as onPhone, useTrack } from './catalog'
 import { bgById } from './data/themes'
+import { isConvertible } from './host/files'
 import { Discover, Library, ProgressPage, VocabPage } from './pages/Browse'
+import { ConvertPage } from './pages/Convert'
 import { Learn } from './pages/Learn'
+import { PlatformPlaylistPage } from './pages/PlatformPlaylist'
 import { Practice } from './pages/Practice'
 import { Settings } from './pages/Settings'
 import { VoicePage } from './pages/Voice'
-import { player, runImport, SIZES, useApp, usePlayer, useRoute } from './store'
+import { go, player, runImport, SIZES, useApp, usePlayer, useRoute } from './store'
 import { Backdrop } from './ui/Backdrop'
 import { Icon } from './ui/Icon'
 import { DeskLyric, MiniPlayer, Modals, PhoneFrame, PlayerBar, Sidebar, Tabs, ThemePanel, Topbar } from './ui/Shell'
 
 const PAGES: Record<string, () => React.ReactNode> = {
   discover: Discover,
+  playlist: PlatformPlaylistPage,
   learn: Learn,
   practice: Practice,
   voice: VoicePage,
   library: Library,
+  convert: ConvertPage,
   vocab: VocabPage,
   progress: ProgressPage,
   settings: Settings,
@@ -50,6 +55,17 @@ function DropZone() {
       e.preventDefault()
       setOver(false)
       const paths = [...e.dataTransfer.files].map((f) => native!.pathOf(f)).filter(Boolean)
+      const onConvert = useRoute.getState().page === 'convert'
+      if (paths.length && (onConvert || paths.every((p) => isConvertible(p)))) {
+        void native!
+          .convertAddPaths(paths)
+          .then((added) => {
+            if (added.length) useApp.getState().say(`已加入 ${added.length} 个加密音频到无损转换队列`)
+            if (!onConvert) go('convert')
+          })
+          .catch((err: Error) => useApp.getState().say(err.message))
+        return
+      }
       useApp.getState().set({ modal: { type: 'import' } })
       void runImport(() => native!.importPaths(paths))
     }
