@@ -143,7 +143,7 @@ export function serve(
         if (db.song(id) && !thumb) await writeFile(covers.file(id), data)
         return new Response(data as BodyInit, { headers: { 'content-type': data[0] === 0xff ? 'image/jpeg' : (r.headers.get('content-type') ?? 'image/jpeg'), ...open } })
       }
-      if (u.hostname === 'speech') return new Response(await readFile(speech(id)), { headers: { 'content-type': 'audio/mpeg' } })
+      if (u.hostname === 'speech') return new Response(await readFile(speech(id)), { headers: { 'content-type': 'audio/mpeg', ...open } })
       if (u.hostname === 'band' && /^[0-9a-f]{40}\.ogg$/.test(id)) return await localAudio(band(id), req.headers.get('range'))
       if (u.hostname === 'song') {
         const tier = u.searchParams.get('tier') as Tier

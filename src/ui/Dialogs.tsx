@@ -11,7 +11,7 @@ import { LANG_NAME, type Lang } from '../core/words'
 import { LANG_TAG } from '../data/songs'
 import { isConvertible } from '../host/files'
 import { startFollow, stopFollow } from '../player'
-import { loadVoicePacks, speak, useVoicePacks } from '../speech'
+import { loadVoicePacks, sayers, speak, useVoicePacks } from '../speech'
 import { go, runImport, useApp, usePackOn, usePaths, useProviders } from '../store'
 import { useSync } from '../sync'
 import { attempt, Btn, Dialog, Select, Switch, TrackRow } from './bits'
@@ -318,10 +318,13 @@ export function ProviderDialog({ edit, say }: { edit?: Provider; say?: Lang }) {
       }
       if (busy === 'test') return setState({ ok: `连上了，对方回复：${await native!.testProvider(draft)}` })
       const saved = await native!.saveProvider(draft)
-      const { assign, set, say } = useApp.getState()
-      if (VENDORS[saved.kind].search && !useProviders.getState().list.some((p) => p.id === assign.find && p.id !== saved.id)) set({ assign: { ...assign, find: saved.id } })
+      const { assign, set, say: toast } = useApp.getState()
+      const patch: Record<string, string> = {}
+      if (VENDORS[saved.kind].search && !useProviders.getState().list.some((p) => p.id === assign.find && p.id !== saved.id)) patch.find = saved.id
+      if (say && assign.speak === 'system' && able.includes(saved.kind)) patch.speak = 'auto'
+      if (Object.keys(patch).length) set({ assign: { ...assign, ...patch } })
       close()
-      say(`已保存“${saved.name}”`)
+      toast(`已保存“${saved.name}”`)
     } catch (e) {
       setState({ bad: (e as Error).message })
     }
@@ -402,12 +405,24 @@ export function VoiceDialog({ lang, text }: { lang: Lang; text?: string }) {
     )
   // 装不上的原因会写进 packs，这里只处理还没开始装就被拒绝的情况
   const add = () => native!.addVoice(lang).catch((e: Error) => useVoicePacks.getState()[lang]?.why || say(e.message))
+  const useAi = () => {
+    const { assign } = useApp.getState()
+    const able = sayers(useProviders.getState().list, lang)
+    if (able.length) {
+      const next = assign.speak === 'system' ? { assign: { ...assign, speak: 'auto' } } : {}
+      set({ ...next, modal: null })
+      if (text) void speak(text, lang)
+      else say(`将使用 ${able[0].name} 朗读${LANG_NAME[lang]}。`)
+      return
+    }
+    set({ modal: { type: 'provider', say: lang } })
+  }
   return (
     <Dialog title={`没有${name}`}>
       {why && <p className="notice bad" role="alert">{why}</p>}
       <p className="dialog-text">{!why && `这台电脑还没有${name}。Windows 有免费的，装好以后不用联网就能读。`}要下载几百 MB。点“{why ? '再试一次' : '安装'}”后，Windows 会问你是否允许，请选“是”。</p>
       <div className="row end">
-        <Btn onClick={() => set({ modal: { type: 'provider' } })}>用 AI 接口朗读</Btn>
+        <Btn onClick={useAi}>用 AI 接口朗读</Btn>
         <Btn kind="main" icon="download" disabled={!!other} onClick={() => void add()}>{other ? `等${LANG_NAME[other.lang]}语音装完` : why ? '再试一次' : '安装'}</Btn>
       </div>
       <p className="dialog-note">也可以<button type="button" className="link" onClick={() => attempt(native!.voiceSettings())}>去 Windows 设置里添加</button>。那里看不到进度，点“添加”后要等几分钟到十几分钟。</p>
