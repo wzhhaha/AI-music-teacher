@@ -49,6 +49,41 @@ export const usePlatforms = create<PlatformsStore>(() => ({
 }))
 
 const trialNotified = new Set<string>()
+const recentPlayErrors = new Map<string, { reason: string; at: number }>()
+
+native?.on('streamPlayError', ({ songId, reason }) => {
+  if (songId && reason) recentPlayErrors.set(songId, { reason, at: Date.now() })
+})
+
+/** 读取主程序刚回报的在线播放失败原因（如 VIP 权限不足、无版权、数字专辑等），并在兜底时按账号状态给出明确提示。 */
+export function takeStreamPlayError(song?: Song): string {
+  if (!song) return ''
+  const hit = recentPlayErrors.get(song.id)
+  if (hit) {
+    recentPlayErrors.delete(song.id)
+    if (Date.now() - hit.at < 8000) return hit.reason
+  }
+  if (song.source === 'qqmusic') {
+    const acc = usePlatforms.getState().accounts.qqmusic
+    if (song.isVip) {
+      if (!acc.loggedIn) return '这是 QQ 音乐 VIP 曲目，请先登录绿钻 / 超级会员账号'
+      if ((acc.user?.vipType ?? 0) <= 0) return '这是 QQ 音乐 VIP 曲目，当前账号未开通绿钻 / 超级会员'
+      return 'QQ 音乐未返回播放直链，该曲可能需单独购买数字专辑或受版权限制'
+    }
+    return 'QQ 音乐未返回播放直链，该曲可能无版权或需登录账号'
+  }
+  if (song.source === 'netease') {
+    const acc = usePlatforms.getState().accounts.netease
+    if (song.isPaidAlbum) return '这是网易云数字专辑曲目，需单独购买后才能播放'
+    if (song.isVip) {
+      if (!acc.loggedIn) return '这是网易云 VIP 曲目，请先登录黑胶 VIP 账号'
+      if ((acc.user?.vipType ?? 0) <= 0) return '这是网易云 VIP 曲目，当前账号未开通黑胶 VIP'
+      return '网易云未返回播放直链，该曲可能需单独购买数字专辑或受版权限制'
+    }
+    return '网易云未返回播放直链，该曲可能暂无版权或已下架'
+  }
+  return ''
+}
 
 native?.on('platformAccounts', (accounts) => {
   usePlatforms.setState({ accounts })

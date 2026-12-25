@@ -85,6 +85,7 @@ export interface ServeExtras {
   qqMusic: QqMusicClient
   converter: ConvertManager
   emitPlayMeta: (meta: StreamPlayMeta) => void
+  emitPlayError?: (err: { songId: string; reason: string }) => void
 }
 
 export function serve(
@@ -177,32 +178,55 @@ export function serve(
         if (id.startsWith('ne:') && extras) {
           const songId = neteaseSongId(id)
           if (!songId) return new Response(null, { status: 404 })
-          for (let attempt = 0; attempt < 2; attempt++) {
-            const info = await extras.netease.getSongUrlByQuality(songId, quality, attempt > 0)
-            if (!info.url) return new Response(null, { status: 404 })
-            extras.emitPlayMeta({
-              songId: id,
-              platform: 'netease',
-              requestedQuality: quality,
-              actualLevel: info.level,
-              actualName: info.levelName,
-              type: info.type || 'mp3',
-              br: info.br,
-              size: info.size,
-              isTrial: info.isTrial,
-            })
-            const r = await globalThis.fetch(info.url, {
-              headers: { ...(range ? { range } : {}), Referer: 'https://music.163.com/' },
-              signal: req.signal,
-            })
-            if ((r.status === 403 || r.status === 410) && attempt === 0) {
-              void r.body?.cancel()
-              continue
+          const song = lib.get(id)
+          try {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const info = await extras.netease.getSongUrlByQuality(songId, quality, attempt > 0)
+              if (!info.url) {
+                const acc = extras.netease.account()
+                const reason = song?.isPaidAlbum
+                  ? '这是网易云数字专辑曲目，需单独购买后才能播放'
+                  : song?.isVip
+                    ? !acc.loggedIn
+                      ? '这是网易云 VIP 曲目，请先登录黑胶 VIP 账号'
+                      : (acc.user?.vipType ?? 0) <= 0
+                        ? '这是网易云 VIP 曲目，当前账号未开通黑胶 VIP'
+                        : '网易云未返回播放直链，该曲可能需单独购买数字专辑或受版权限制'
+                    : '网易云未返回播放直链，该曲可能暂无版权或已下架'
+                extras.emitPlayError?.({ songId: id, reason })
+                return new Response(null, { status: 403 })
+              }
+              extras.emitPlayMeta({
+                songId: id,
+                platform: 'netease',
+                requestedQuality: quality,
+                actualLevel: info.level,
+                actualName: info.levelName,
+                type: info.type || 'mp3',
+                br: info.br,
+                size: info.size,
+                isTrial: info.isTrial,
+              })
+              const r = await globalThis.fetch(info.url, {
+                headers: { ...(range ? { range } : {}), Referer: 'https://music.163.com/' },
+                signal: req.signal,
+              })
+              if ((r.status === 403 || r.status === 410) && attempt === 0) {
+                void r.body?.cancel()
+                continue
+              }
+              if (!r.ok) {
+                extras.emitPlayError?.({ songId: id, reason: `网易云音频流返回 HTTP ${r.status}，请稍后重试` })
+                return new Response(null, { status: r.status })
+              }
+              const headers = new Headers(open)
+              for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) r.headers.get(k) && headers.set(k, r.headers.get(k)!)
+              if (!headers.get('content-type')) headers.set('content-type', MIME[info.type] ?? 'audio/mpeg')
+              return new Response(r.body, { status: r.status, headers })
             }
-            const headers = new Headers(open)
-            for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) r.headers.get(k) && headers.set(k, r.headers.get(k)!)
-            if (!headers.get('content-type')) headers.set('content-type', MIME[info.type] ?? 'audio/mpeg')
-            return new Response(r.body, { status: r.status, headers })
+          } catch {
+            extras.emitPlayError?.({ songId: id, reason: '连接网易云音频服务器失败，请检查网络后重试' })
+            return new Response(null, { status: 502 })
           }
           return new Response(null, { status: 502 })
         }
@@ -211,32 +235,54 @@ export function serve(
         if (id.startsWith('qq:') && extras) {
           const song = lib.get(id)
           if (!song) return new Response(null, { status: 404 })
-          for (let attempt = 0; attempt < 2; attempt++) {
-            const info = await extras.qqMusic.getSongUrl(song, quality, attempt > 0)
-            if (!info.url) return new Response(null, { status: 404 })
-            extras.emitPlayMeta({
-              songId: id,
-              platform: 'qqmusic',
-              requestedQuality: quality,
-              actualLevel: info.level,
-              actualName: info.levelName,
-              type: info.type || 'mp3',
-              br: info.br,
-              size: info.size,
-              isTrial: info.isTrial,
-            })
-            const r = await globalThis.fetch(info.url, {
-              headers: { ...(range ? { range } : {}), Referer: 'https://y.qq.com/' },
-              signal: req.signal,
-            })
-            if ((r.status === 403 || r.status === 410) && attempt === 0) {
-              void r.body?.cancel()
-              continue
+          try {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const info = await extras.qqMusic.getSongUrl(song, quality, attempt > 0)
+              if (!info.url) {
+                const acc = extras.qqMusic.account()
+                const reason = song.isVip
+                  ? !acc.loggedIn
+                    ? '这是 QQ 音乐 VIP 曲目，请先登录绿钻 / 超级会员账号'
+                    : (acc.user?.vipType ?? 0) <= 0
+                      ? '这是 QQ 音乐 VIP 曲目，当前账号未开通绿钻 / 超级会员'
+                      : 'QQ 音乐未返回播放直链，该曲可能需单独购买数字专辑或受版权限制'
+                  : !acc.loggedIn
+                    ? 'QQ 音乐未返回播放直链，该曲可能需要登录账号或受版权限制'
+                    : 'QQ 音乐未返回播放直链，该曲可能无版权或需单独购买数字专辑'
+                extras.emitPlayError?.({ songId: id, reason })
+                return new Response(null, { status: 403 })
+              }
+              extras.emitPlayMeta({
+                songId: id,
+                platform: 'qqmusic',
+                requestedQuality: quality,
+                actualLevel: info.level,
+                actualName: info.levelName,
+                type: info.type || 'mp3',
+                br: info.br,
+                size: info.size,
+                isTrial: info.isTrial,
+              })
+              const r = await globalThis.fetch(info.url, {
+                headers: { ...(range ? { range } : {}), Referer: 'https://y.qq.com/' },
+                signal: req.signal,
+              })
+              if ((r.status === 403 || r.status === 410) && attempt === 0) {
+                void r.body?.cancel()
+                continue
+              }
+              if (!r.ok) {
+                extras.emitPlayError?.({ songId: id, reason: `QQ 音乐音频流返回 HTTP ${r.status}，请稍后重试` })
+                return new Response(null, { status: r.status })
+              }
+              const headers = new Headers(open)
+              for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) r.headers.get(k) && headers.set(k, r.headers.get(k)!)
+              if (!headers.get('content-type')) headers.set('content-type', MIME[info.type] ?? 'audio/mpeg')
+              return new Response(r.body, { status: r.status, headers })
             }
-            const headers = new Headers(open)
-            for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) r.headers.get(k) && headers.set(k, r.headers.get(k)!)
-            if (!headers.get('content-type')) headers.set('content-type', MIME[info.type] ?? 'audio/mpeg')
-            return new Response(r.body, { status: r.status, headers })
+          } catch {
+            extras.emitPlayError?.({ songId: id, reason: '连接 QQ 音乐音频服务器失败，请检查网络后重试' })
+            return new Response(null, { status: 502 })
           }
           return new Response(null, { status: 502 })
         }

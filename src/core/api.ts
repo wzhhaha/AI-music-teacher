@@ -215,6 +215,7 @@ export interface Events {
   deskAway: null // 鼠标离开了桌面歌词
   platformAccounts: PlatformAccounts
   streamPlayMeta: StreamPlayMeta
+  streamPlayError: { songId: string; reason: string }
   streamBatch: StreamBatchState
   convertQueue: ConvertQueueState
 }

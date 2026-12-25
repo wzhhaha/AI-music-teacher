@@ -11,6 +11,7 @@ import { trackUrl } from './lib/synth'
 import shiftCode from './lib/shift.worklet.ts?worker&url'
 import voiceCode from './lib/voice.worklet.ts?worker&url'
 import { mb, PACKS } from './core/packs'
+import { takeStreamPlayError } from './platforms'
 import { packOn, useApp } from './store'
 import { picture } from './ui/Cover'
 
@@ -259,7 +260,10 @@ audio.addEventListener('error', () => {
   loaded = ''
   usePlayer.setState({ loading: false, playing: false })
   const { title, real } = trackById(trackId)
-  const why = real?.have?.length || real?.source === 'import' ? '文件可能被移走或损坏了' : '来源网站没有回应，请检查网络'
+  const why =
+    real?.have?.length || real?.source === 'import'
+      ? '文件可能被移走或损坏了'
+      : takeStreamPlayError(real) || '来源网站没有回应，请检查网络'
   // 正在连续播放时跳到下一首，连续 3 首都失败就停下
   if (playing && queue.length > 1 && ++misses < 3) {
     say(`《${title}》播放不了：${why}。已跳到下一首。`)

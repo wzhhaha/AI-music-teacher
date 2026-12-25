@@ -150,6 +150,7 @@ async function main() {
     qqMusic,
     converter,
     emitPlayMeta: (meta) => emit('streamPlayMeta', meta),
+    emitPlayError: (err) => emit('streamPlayError', err),
   })
   const lessons = makeLessons({
     db, json, fetch: fetcher, emit, provider, sha1,
