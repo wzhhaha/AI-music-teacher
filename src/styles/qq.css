@@ -6,6 +6,7 @@
   --panel: #fff; --panel-2: #fff; --float: #fff; --line: #d9e6f3; --hover: #e9f3fd;
   --r: 12px; --r-s: 8px; --cover-r: 10px; --stroke: 2; --lyr-weight: 650;
   --shadow: 0 14px 44px rgb(20 80 140 / 0.2), 0 0 0 1px rgb(20 90 160 / 0.07);
+  --pop: var(--panel); --pop-shadow: var(--shadow);
   --side-w: 244px;
 }
 [data-theme='qq'] .sky { background: linear-gradient(180deg, #cfe8ff, #eaf5ff 46%, #f6fbff); }
@@ -40,10 +41,9 @@
 [data-theme='qq'] .bar { background: rgb(255 255 255 / 0.94); border-top: 1px solid var(--line); }
 [data-theme='qq'] .bar-cover { --cover-r: 50%; }
 [data-theme='qq'] .panel { box-shadow: 0 1px 3px rgb(20 80 140 / 0.09); }
-[data-theme='qq'] :is(.pop, .dialog, .drawer, .mini) { box-shadow: var(--shadow); }
-[data-theme='qq'] .dialog { padding: 0 0 20px; }
-[data-theme='qq'] .dialog > :not(.dialog-head) { margin-inline: 22px; }
-[data-theme='qq'] .dialog .drop { width: calc(100% - 44px); }
+[data-theme='qq'] :is(.pop, .dialog, .drawer, .mini) { box-shadow: var(--pop-shadow); }
+[data-theme='qq'] .dialog { padding: 0 0 16px; }
+[data-theme='qq'] .dialog-body { padding-inline: 22px; }
 [data-theme='qq'] .dialog-head { background: linear-gradient(100deg, #0076d6, #0a9cf2); color: #fff; padding: 9px 12px 9px 20px !important; }
 [data-theme='qq'] .drawer { padding-top: 0; }
 [data-theme='qq'] .dialog-head h2 { font-size: 16px; }

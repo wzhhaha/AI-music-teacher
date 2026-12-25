@@ -1,18 +1,37 @@
 /* 桌面歌词：背景透明，字要在任何桌面上都看得清 */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; }
-#desk { --size: 30px; --accent: #8fd0ff; position: relative; padding: 46px 28px 16px; border-radius: 18px; color: #fff; text-align: center; cursor: grab; font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif; transition: background 0.18s; }
+#desk { --size: 30px; --accent: #8fd0ff; position: absolute; inset: auto 0 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 46px 28px 16px; border-radius: 18px; color: #fff; text-align: center; cursor: grab; font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif; transition: background 0.18s; }
+#desk.down { inset: 0 0 auto; } /* 拖下边沿时上边不动，其他时候都是底边不动 */
 #desk:active { cursor: grabbing; }
 #desk.hot:not(.locked) { background: rgb(14 16 24 / 0.62); }
 #desk.locked { cursor: default; }
+/* 鼠标移上来时露出边框；移到边沿或正在拖时变亮，表示能拖着放大缩小 */
+#desk::after { content: ''; position: absolute; inset: 0; border: 1px solid rgb(255 255 255 / 0.2); border-radius: inherit; opacity: 0; pointer-events: none; transition: opacity 0.18s, box-shadow 0.18s, border-color 0.18s; }
+#desk.hot:not(.locked)::after { opacity: 1; }
+#desk:is(.sizing, :has(.grip:hover))::after { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.grip { position: absolute; }
+.grip:is([data-side~='left'], [data-side~='right']) { top: 18px; bottom: 18px; width: 10px; cursor: ew-resize; }
+.grip:is([data-side~='top'], [data-side~='bottom']) { left: 18px; right: 18px; height: 8px; cursor: ns-resize; }
+.grip:is([data-side='top left'], [data-side='bottom right']) { width: 18px; height: 18px; cursor: nwse-resize; }
+.grip:is([data-side='top right'], [data-side='bottom left']) { width: 18px; height: 18px; cursor: nesw-resize; }
+.grip[data-side~='top'] { top: 0; bottom: auto; }
+.grip[data-side~='bottom'] { top: auto; bottom: 0; }
+.grip[data-side~='left'] { left: 0; right: auto; }
+.grip[data-side~='right'] { left: auto; right: 0; }
 
-.tools { position: absolute; top: 8px; left: 0; right: 0; display: flex; justify-content: center; gap: 4px; opacity: 0; pointer-events: none; transition: opacity 0.18s; }
-.hot .tools { opacity: 1; pointer-events: auto; }
+.tools { position: absolute; z-index: 1; top: 6px; left: 0; right: 0; width: fit-content; margin-inline: auto; display: flex; gap: 4px; padding: 2px; border-radius: 11px; opacity: 0; pointer-events: none; transition: opacity 0.18s, background 0.18s; }
+.tools:not(:hover) { transition: opacity 0.18s, background 0.18s, translate 0.18s; } /* 鼠标离开按钮以后才滑回去 */
+.hot .tools { opacity: 1; }
+.hot:not(.locked) .tools, .hot .lock { pointer-events: auto; }
+.tools[style*='translate'] { background: rgb(14 16 24 / 0.86); } /* 让开以后会盖住上面一行字 */
 .tool { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 9px; background: none; color: #fff; cursor: pointer; }
 .tool:hover { background: rgb(255 255 255 / 0.18); }
-.tool svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.locked .tool { display: none; }
-.locked .tool:nth-child(6) { display: grid; background: rgb(14 16 24 / 0.7); }
+.tool svg { pointer-events: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.num { min-width: 26px; align-self: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.locked .grip { display: none; }
+.locked :is(.tool:not(.lock), .num) { visibility: hidden; } /* 锁的位置不能变，原地再点一下就能解锁 */
+.locked .lock { background: rgb(14 16 24 / 0.7); }
 
 .text { filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.95)) drop-shadow(0 1px 3px rgb(0 0 0 / 0.75)); }
 .words { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; column-gap: 0.1em; row-gap: 0.12em; font-size: var(--size); }

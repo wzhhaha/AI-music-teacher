@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 库里有只在这台手机上解得开的密钥，搬到别的手机没有用；换手机时用“和电脑同步”。 -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="root" /><exclude domain="database" /><exclude domain="file" /><exclude domain="sharedpref" /></cloud-backup>
+    <device-transfer><exclude domain="root" /><exclude domain="database" /><exclude domain="file" /><exclude domain="sharedpref" /></device-transfer>
+</data-extraction-rules>

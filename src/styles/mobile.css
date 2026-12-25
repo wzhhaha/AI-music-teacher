@@ -6,7 +6,7 @@
   .topbar { padding: 12px 16px 8px; }
   .top-acts .btn { font-size: 0; gap: 0; width: 40px; min-height: 40px !important; padding: 0 !important; }
   .search { height: 40px; }
-  .tabs { grid-area: tabs; display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 6px max(8px, env(safe-area-inset-bottom)); background: var(--float); backdrop-filter: blur(24px); }
+  .tabs { grid-area: tabs; display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 6px max(8px, var(--safe-b)); background: var(--float); backdrop-filter: blur(24px); }
   .tabs button { display: grid; justify-items: center; gap: 2px; min-height: 48px; align-content: center; font-size: 11px; color: var(--ink-2); }
   .tabs .on { color: var(--accent); font-weight: 650; }
   .tabs .ic { width: 23px; height: 23px; }
@@ -30,21 +30,24 @@
   :is([data-theme='lol'], [data-theme='genshin'])[data-tone='light'] .scrim { background: linear-gradient(0deg, rgb(var(--tint) / 0.94), rgb(var(--tint) / 0.84) 60%, rgb(var(--tint) / 0.5) 88%, rgb(var(--tint) / 0.6)); }
 
   .learn { grid-template-columns: minmax(0, 1fr); padding: 14px 16px 0; }
-  .song-head { flex-wrap: wrap; gap: 8px 12px; padding-bottom: 8px; }
+  /* 第一行：封面、歌名、爱心、收藏夹；第二行：其余按钮平分 */
+  .song-head { flex-wrap: wrap; gap: 10px 8px; padding-bottom: 8px; }
   .song-head > .cover { width: 48px; }
+  .song-name { flex: 1 1 calc(100% - 154px); }
   .song-name h1 { font-size: 19px; }
-  .song-acts { width: 100%; }
-  .song-acts .btn-plain, .song-acts .btn-main { flex: 1; }
-  .song-acts > .pop-anchor:nth-last-child(-n + 2) { flex: 1; display: flex; }
+  .song-acts { display: contents; }
+  .song-acts .btn-icon { width: 40px; }
+  .song-acts .btn-plain, .song-acts .btn-main { flex: 1 1 auto; padding: 0 10px; }
+  .song-acts > .pop-anchor:nth-last-child(-n + 3):not(:has(.btn-icon)) { flex: 1 1 auto; display: flex; }
   .lyr-scroll { --lyr: calc(25px * var(--ko, 1)) !important; }
   .line { padding-right: 6px; }
   .hints { margin-right: 0; }
   .line-acts { position: static; opacity: 1; width: fit-content; margin-top: 10px; background: none !important; box-shadow: none !important; }
   .line:not(.active) .line-acts { display: none; }
   .line-acts .btn { width: 40px; height: 40px; }
-  .learn-side { position: fixed; inset: auto 10px calc(196px + env(safe-area-inset-bottom)); z-index: 20; max-height: 62vh; padding: 0; overflow: visible; pointer-events: none; }
+  .learn-side { position: fixed; inset: auto 10px calc(196px + var(--safe-b)); z-index: 20; max-height: 62vh; padding: 0; overflow: visible; pointer-events: none; }
   .learn-side > * { pointer-events: auto; }
-  .wordcard { --panel: var(--float); max-height: 62vh; overflow: auto; }
+  .wordcard { --panel: var(--float); max-height: 62vh; }
 
   .practice { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; height: auto; padding: 14px 16px 24px; gap: 18px; }
   .practice > .panel { overflow: visible; }
@@ -55,7 +58,16 @@
   .stage { gap: 20px; overflow: visible; }
   .stage-line { --lyr: calc(27px * var(--ko, 1)); }
 
-  .page { padding: 4px 16px 28px; gap: 16px; }
+  .listening, :is([data-theme='lol'], [data-theme='genshin']) .listening { grid-template-columns: minmax(0, 1fr); align-content: safe center; justify-items: center; gap: 16px; padding: 14px 18px; }
+  .listening > .cover, :is([data-theme='lol'], [data-theme='genshin']) .listening > .cover { width: min(56vw, 28vh); }
+  .listening .about { width: 100%; }
+  .listening h1 { font-size: 25px; }
+  .listening .who { font-size: 15px; margin: 2px 0 10px; }
+  .listening dl { margin-bottom: 12px; }
+  .soon { margin-top: 16px; padding: 14px; }
+
+  .page { padding: 4px 16px 28px; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  .page > .spread { flex-wrap: wrap; }
   .page-head h1 { font-size: 25px; }
   .page-head .seg, .page > .seg { width: 100%; }
   .page-head .seg button, .page > .seg button { flex: 1; padding: 0 4px; min-height: 34px; text-align: center; }
@@ -77,7 +89,7 @@
   .folder-head h1 { font-size: 24px; }
   .collage { width: 104px; }
   .words-list li { grid-template-columns: 1fr 1fr auto 34px; gap: 2px 10px; padding: 8px; }
-  .words-list .link { display: none; }
+  .words-list :is(.link, small) { display: none; }
   .wl-m { grid-column: 1 / 3; grid-row: 2; color: var(--ink-2); }
   .prog li { grid-template-columns: 44px minmax(0, 1fr) 40px 34px; gap: 10px; }
   .prog .dots { grid-column: 2 / 5; grid-row: 2; }
@@ -96,7 +108,7 @@
   .veil { padding: 0; place-items: end stretch; }
   .veil .dialog { width: 100%; max-height: 88vh; border-radius: 22px 22px 0 0; }
   .drawer { width: 100%; margin: 0 !important; }
-  .toast { bottom: 150px; width: max-content; border-radius: 16px; }
+  .toast { bottom: calc(150px + var(--safe-b)); width: max-content; border-radius: 16px; }
   .desk, .fx { display: none; }
   [data-theme='apple'] .bar { margin: 0 10px 8px; border-radius: 20px; padding: 6px 10px; }
   [data-theme='apple'] [data-page='learn'] .bar { background: none; box-shadow: none; backdrop-filter: none; padding: 6px 14px; }
@@ -118,4 +130,65 @@
   .vkey .btn { width: 100%; justify-content: center; }
   .vacts .btn-main { width: 100%; justify-content: center; }
   .vacts .btn-plain { flex: 1; justify-content: center; }
+}
+
+/* 安卓版。界面一直铺到屏幕边缘，--safe-* 是状态栏、手势条和摄像头占的地方。 */
+/* 日文、韩文、粤语用系统自带的字形（按 lang 挑），不然会落到简体中文字体上 */
+.phone { --f-ja: 'Inter Variable', sans-serif; --f-ko: 'Inter Variable', sans-serif; --f-hk: 'Inter Variable', sans-serif; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+.phone[data-theme='qq'] { --f-ui: var(--f-sans); } /* 手机上没有微软雅黑 */
+.phone[data-bg]:not([data-bg='']) .lyr-scroll { text-shadow: none; } /* 背景的遮罩已经够看清字了 */
+/* 歌词变淡：调字的颜色，不用整行半透明。半透明要给每行单独画一张图，费电，有的显卡还会把字画花 */
+.phone:not([data-theme='qq']) .line:not(.active) { opacity: 1; --seen: calc((var(--dimmest, 0.78) - var(--near) * 0.045) * 100%); }
+.phone:not([data-theme='qq']) .line:not(.active) .words { color: color-mix(in srgb, currentColor var(--seen), transparent); }
+.phone:not([data-theme='qq']) .line:not(.active, .busy) .zh { color: color-mix(in srgb, var(--ink-2) var(--seen), transparent); }
+.phone .w .r { opacity: 1; }
+.phone .active .next { opacity: 1; color: color-mix(in srgb, currentColor 62%, transparent); }
+.phone[data-theme='qq'] .active .next { color: color-mix(in srgb, currentColor 86%, transparent); }
+.phone :is(input, textarea) { user-select: text; -webkit-user-select: text; }
+/* 手指比鼠标粗，按钮和滑块都放大一点 */
+.phone .btn-icon { min-width: 40px; height: 40px; }
+.phone :is(.menu-item, select.input option) { min-height: 46px; }
+.phone .slider { height: 32px; }
+.phone .slider::-webkit-slider-thumb { width: 18px; height: 18px; margin-top: -7px; }
+.phone body { background: #f5f5f7; }
+.phone[data-tone='dark'] body { background: #0f1014; }
+.phone .app { padding: 0 var(--safe-r) 0 var(--safe-l); }
+.phone .main { padding-top: var(--safe-t); }
+.phone .side { padding-top: calc(var(--safe-t) + 14px); }
+.phone .drawer { padding-top: calc(var(--safe-t) + 14px); }
+.phone .drawer-body { padding-bottom: calc(24px + var(--safe-b)); }
+.phone .pop { max-height: calc(100vh - 24px - var(--safe-t) - var(--safe-b)); }
+.phone .track-acts .pop-anchor { display: inline-flex; }
+.phone-import { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.phone-import .btn { justify-content: center; }
+.phone-import .btn:first-child { grid-column: 1 / -1; }
+:is(.drop, .empty) .phone-import { max-width: 340px; margin-top: 12px; }
+@media (min-width: 761px) {
+  .phone .bar { margin-bottom: var(--safe-b); }
+}
+@media (max-width: 760px) {
+  .phone .topbar { padding-top: 8px; }
+  .phone .veil .dialog { max-height: calc(100vh - var(--safe-t) - 24px); padding-bottom: calc(22px + var(--safe-b)); }
+  /* 学唱页：进度条单独一行，播放按钮和速度、升降调在下面一行 */
+  .phone [data-page='learn'] .bar { grid-template: 'prog prog' auto 'ctl more' auto / minmax(0, 1fr) auto; gap: 4px 6px; }
+  .phone [data-page='learn'] .bar-main { display: contents; }
+  .phone [data-page='learn'] .bar .prog-bar { grid-area: prog; }
+  .phone [data-page='learn'] .bar .ctl { grid-area: ctl; }
+  .phone [data-page='learn'] .bar-more { grid-area: more; display: flex !important; }
+}
+
+/* ---------- 扫码 ---------- */
+.scan { position: fixed; inset: 0; z-index: 60; background: #000; color: #fff; animation: fade 0.2s; }
+.scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-box { --side: min(68vw, 300px); position: absolute; left: 50%; top: 42%; width: var(--side); height: var(--side); translate: -50% -50%; border-radius: 28px; box-shadow: 0 0 0 200vmax rgb(4 6 12 / 0.56); overflow: hidden; }
+.scan-box::before { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 2.5px solid rgb(255 255 255 / 0.92); }
+.scan-box::after { content: ''; position: absolute; left: 10%; right: 10%; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, #fff, transparent); animation: sweep 2.4s ease-in-out infinite alternate; }
+@keyframes sweep { from { top: 10%; } to { top: 90%; } }
+.scan-text { position: absolute; left: 28px; right: 28px; top: calc(42% + min(34vw, 150px) + 28px); text-align: center; text-shadow: 0 1px 6px rgb(0 0 0 / 0.5); }
+.scan-text b { font-size: 18px; }
+.scan-text p { margin-top: 6px; color: rgb(255 255 255 / 0.82); }
+.scan .scan-x { position: absolute; z-index: 1; right: 16px; top: calc(12px + var(--safe-t, 0px)); width: 44px; height: 44px; border-radius: 50%; background: rgb(20 22 30 / 0.6); color: #fff; }
+@media (max-width: 767px) {
+  .pair { grid-template-columns: 1fr; justify-items: center; }
+  .pair-qr { width: 232px; }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { byline, native, trackById, useTrack } from '../catalog'
+import { byline, native, phone, trackById, useTrack } from '../catalog'
 import { LANG_NAME, LANG_TAG, timingOf } from '../data/songs'
 import { BGS, bgsOf, THEMES } from '../data/themes'
 import { embedded, go, lineAt, player, shiftName, useApp, usePlayer, useRoute } from '../store'
@@ -7,9 +7,11 @@ import { Words } from '../pages/Learn'
 import { nudge, startFollow, stopFollow, useFollow, useFollowed } from '../player'
 import { Btn, Dialog, FolderMenu, Heart, mmss, Pop, Seg, Slider, Switch } from './bits'
 import { Cover } from './Cover'
-import { FindDialog, ForgetDialog, ImportDialog, ProviderDialog } from './Dialogs'
+import { FindDialog, ForgetDialog, ImportDialog, ProviderDialog, LicensesDialog, TuneDialog, VoiceDialog } from './Dialogs'
 import { LyricsDialog } from './LyricsDialog'
+import { FromPc, LinkDialog, PairDialog, ScanDialog, UnpairDialog } from './Sync'
 import { Icon, type IconName } from './Icon'
+import { useLayer } from './layers'
 
 const NAV: [string, IconName, string][] = [
   ['discover', 'compass', '发现'],
@@ -33,7 +35,7 @@ export function Sidebar() {
       <div className="brand">
         <span className="logo"><Icon n="lyrics" /></span>
         <span className="brand-name">
-          <b>AI教唱</b>
+          <b>AI-SING</b>
           <small className="status">{from ? `跟随 ${from.name}` : track.real && !track.lines.length ? '听歌中' : `正在学${LANG_NAME[track.lang] || '唱歌'}`}</small>
         </span>
         <span className="level" title={`已学会 ${done} 句`}>
@@ -173,7 +175,7 @@ function FollowMenu() {
 export function PlayerBar() {
   const { trackId, playing, loading, rate, key, loop, volume, mode, tier } = usePlayer()
   const active = usePlayer(lineAt)
-  const { quality, desk } = useApp()
+  const { quality, desk, vocal } = useApp()
   const track = useTrack(trackId)
   const follow = useFollow((s) => s.on)
   const { set } = useApp.getState()
@@ -214,6 +216,7 @@ export function PlayerBar() {
           <FollowMenu />
         ) : (
           <>
+            {!vocal && <Btn kind="ghost" on label="原唱关着，点一下打开" onClick={() => player.vocal(true)}>伴奏</Btn>}
             <Pop
               width={270}
               button={(open, toggle) => <Btn on={open || rate !== 1 || !!key} kind="ghost" className="num" onClick={toggle}>{rate}×{key ? ` ${key > 0 ? '升' : '降'}${Math.abs(key)}` : ''}</Btn>}
@@ -231,10 +234,18 @@ export function PlayerBar() {
                     <Btn on={!key} onClick={() => player.key(0)}>原调</Btn>
                     <span className="muted">{key ? shiftName(key) : '高了就往左，低了就往右'}</span>
                   </div>
+                  {phone && q && (
+                    <>
+                      <p className="menu-title">音质</p>
+                      <div className="chips">
+                        {track.qualities.map((x) => <Btn key={x.id} on={x.id === q.id} onClick={() => player.quality(x.id)}>{x.name}</Btn>)}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </Pop>
-            {q && (
+            {q && !phone && (
               <Pop width={240} button={(open, toggle) => <Btn on={open} kind="ghost" onClick={toggle}>{q.name}</Btn>}>
                 {(close) => (
                   <div className="menu">
@@ -249,13 +260,13 @@ export function PlayerBar() {
                 )}
               </Pop>
             )}
-            <Pop width={200} button={(open, toggle) => <Btn icon="volume" on={open} label="音量" onClick={toggle} />}>
+            {!phone && <Pop width={200} button={(open, toggle) => <Btn icon="volume" on={open} label="音量" onClick={toggle} />}>
               {() => <div className="menu pad"><p className="menu-title">音量 {Math.round(volume * 100)}</p><Slider label="音量" value={volume * 100} onChange={(v) => player.volume(v / 100)} /></div>}
-            </Pop>
+            </Pop>}
           </>
         )}
-        <Btn icon="desk" on={desk} label="桌面歌词" onClick={() => set({ desk: !desk })} />
-        <Btn icon="mini" label="迷你播放器" onClick={() => set({ mini: true })} />
+        {!phone && <Btn icon="desk" on={desk} label="桌面歌词" onClick={() => set({ desk: !desk })} />}
+        {!phone && <Btn icon="mini" label="迷你播放器" onClick={() => set({ mini: true })} />}
       </div>
     </footer>
   )
@@ -280,11 +291,7 @@ export function ThemePanel() {
   const { theme, bg, blur, dim, fx, rotate, appearance } = useApp()
   const { set } = useApp.getState()
   const art = theme === 'lol' || theme === 'genshin' ? theme : null
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && set({ themeOpen: false })
-    addEventListener('keydown', esc)
-    return () => removeEventListener('keydown', esc)
-  }, [set])
+  useLayer(true, () => set({ themeOpen: false }))
   return (
     <div className="veil clear" onPointerDown={(e) => e.target === e.currentTarget && set({ themeOpen: false })}>
       <aside className="drawer panel" role="dialog" aria-label="主题与背景">
@@ -425,9 +432,17 @@ export function Modals() {
   const close = () => set({ modal: null })
   if (modal.type === 'import') return <ImportDialog />
   if (modal.type === 'find') return <FindDialog key={modal.track} id={modal.track} />
-  if (modal.type === 'provider') return <ProviderDialog key={modal.edit?.id} edit={modal.edit} />
+  if (modal.type === 'provider') return <ProviderDialog key={modal.edit?.id} edit={modal.edit} say={modal.say} />
+  if (modal.type === 'tune') return <TuneDialog />
   if (modal.type === 'lyrics') return <LyricsDialog key={modal.track + modal.tab} id={modal.track} tab={modal.tab} />
   if (modal.type === 'forget') return <ForgetDialog id={modal.track} />
+  if (modal.type === 'licenses') return <LicensesDialog />
+  if (modal.type === 'voice') return <VoiceDialog key={modal.lang} lang={modal.lang} text={modal.text} />
+  if (modal.type === 'pair') return <PairDialog />
+  if (modal.type === 'scan') return <ScanDialog />
+  if (modal.type === 'link') return <LinkDialog key={modal.url} url={modal.url} />
+  if (modal.type === 'fromPc') return <FromPc />
+  if (modal.type === 'unpair') return <UnpairDialog peer={modal.peer} />
   if (modal.type === 'folder')
     return (
       <Dialog title="新建收藏夹">

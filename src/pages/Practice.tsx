@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { native, useTrack } from '../catalog'
+import { HERE, native, phone, useTrack } from '../catalog'
 import type { Coach, Slip } from '../core/coach'
 import { compare, scoreOf, type Judged, type Verdict } from '../core/compare'
 import { HARD, LANG_NAME, LANG_TAG, timingOf, type Line, type Track } from '../data/songs'
@@ -9,7 +9,7 @@ import { useFollowed } from '../player'
 import { PACKS, mb } from '../core/packs'
 import { earOf, hearers, hush, listenTo, LOCAL, playUrl, speak, textOfLine } from '../speech'
 import { go, lineAt, player, useApp, usePackOn, usePlayer, useProviders, useRoute } from '../store'
-import { attempt, Btn, Mouth, Pop, Seg, Slider, Switch } from '../ui/bits'
+import { Btn, HardSound, Pop, Seg, Slider, Toggle } from '../ui/bits'
 import { Cover } from '../ui/Cover'
 import { Icon } from '../ui/Icon'
 import { Reading, Words } from './Learn'
@@ -18,6 +18,8 @@ import { Listening } from './Study'
 type Stage = 'read' | 'sing'
 type Phase = 'idle' | 'wait' | 'rec' | 'judge' | 'done'
 const STAGES: [Stage, string][] = [['read', '先读'], ['sing', '再唱']]
+type With = 'vocal' | 'band' | 'none'
+const WITH: [With, string][] = [['vocal', '原唱'], ['band', '只放伴奏'], ['none', '不放音乐']]
 const BARS = 41
 
 /** 浏览器里看样稿时用的假结果。 */
@@ -52,7 +54,7 @@ function EarMenu({ track }: { track: Track }) {
   return (
     <Pop width={320} button={(open, toggle) => (
       <button type="button" className="ear-pick" aria-expanded={open} onClick={toggle}>
-        {by ? (by.id === LOCAL.id ? '由这台电脑听写，录音不会发出去' : <>由{by.name}听写，录音会发给它</>) : '选谁来听你唱得准不准'}
+        {by ? (by.id === LOCAL.id ? `由${HERE}听写，录音不会发出去` : <>由{by.name}听写，录音会发给它</>) : '选谁来听你唱得准不准'}
         <Icon n="down" />
       </button>
     )}>
@@ -61,20 +63,20 @@ function EarMenu({ track }: { track: Track }) {
           <p className="menu-title">谁来听写</p>
           {list.map((p) => (
             <button key={p.id} type="button" className="menu-item" aria-pressed={by?.id === p.id} onClick={() => (pick(p.id), close())}>
-              <Icon n={p.id === LOCAL.id ? 'desk' : 'mic'} />
+              <Icon n={p.id === LOCAL.id ? (phone ? 'phone' : 'desk') : 'mic'} />
               <span>{p.name}<small>{p.id === LOCAL.id ? '不花钱，录音不会发出去' : '录好的这一句会发给它，按它的价格收费'}</small></span>
               {by?.id === p.id && <Icon n="check" />}
             </button>
           ))}
           <button type="button" className="menu-item" aria-pressed={!by} onClick={() => (pick(''), close())}>
             <Icon n="ear" />
-            <span>不听写，自己对比<small>录音只留在这台电脑上，和原唱轮流听</small></span>
+            <span>不听写，自己对比<small>录音只留在{HERE}上，和原唱轮流听</small></span>
             {!by && <Icon n="check" />}
           </button>
           {!local && track.lang !== 'und' && (
             <button type="button" className="menu-item" onClick={() => (close(), go('settings'))}>
               <Icon n="download" />
-              <span>在这台电脑上听写<small>去设置里下载“{PACKS.hear.name}”，{mb(PACKS.hear.size)}，不花钱</small></span>
+              <span>在{HERE}上听写<small>去设置里下载“{PACKS.hear.name}”，{mb(PACKS.hear.size)}，不花钱</small></span>
             </button>
           )}
           {!list.length && (
@@ -104,7 +106,7 @@ export function Practice() {
   const [take, setTake] = useState<Take | null>(null)
   const [verdict, setVerdict] = useState<Verdict | null>(null)
   const [why, setWhy] = useState('') // 听写失败的原因
-  const { learned, phones, along, assign, takes } = useApp()
+  const { learned, headset, vocal, music, assign, takes } = useApp()
   const providers = useProviders((s) => s.list)
   usePackOn('hear') // 下载好或停用时跟着变
   const ear = earOf(providers, assign.listen, track.lang)
@@ -124,6 +126,17 @@ export function Practice() {
   useEffect(() => (reset(), setTries(0), setStage('read')), [index, id])
   useEffect(() => () => (job.current.turn++, job.current.rec?.cancel(), hush()), [])
   useEffect(() => () => void (take && URL.revokeObjectURL(take.url)), [take])
+  // 原唱开着时，选了一句就先放一遍。只是换歌不算选了一句
+  const heard = useRef('')
+  const ready = track.lines.length > 0
+  useEffect(() => {
+    if (arg === undefined) heard.current = ''
+    if (arg === undefined || heard.current === arg || !ready) return
+    heard.current = arg
+    if (!useApp.getState().vocal) return
+    hush()
+    void player.once(index, 1, true)
+  }, [arg, ready])
 
   if (track.real && !track.lines.length) return <Listening track={track} />
   if (!track.lines.length)
@@ -143,7 +156,7 @@ export function Practice() {
   const count = track.lines.length
   const mine = learned[id] ?? []
   const best = takes[id]?.[text]
-  const withSong = stage === 'sing' && along && !!seg
+  const withSong = stage === 'sing' && music && !!seg
 
   const levels: number[] = []
   const draw = (v: number) => {
@@ -198,12 +211,12 @@ export function Practice() {
     setPhase('wait')
     try {
       const lead = withSong ? Math.min(1.6, seg.start) : 0
-      const rec = await record({ device: useApp.getState().mic, along: withSong && !useApp.getState().phones, quiet: !withSong, max: withSong ? lead + seg.end - seg.start + 1.2 : 20, onLevel: draw, onEnd: () => void finish() })
+      const rec = await record({ device: useApp.getState().mic, along: withSong && !useApp.getState().headset, quiet: !withSong, max: withSong ? lead + seg.end - seg.start + 1.2 : 20, onLevel: draw, onEnd: () => void finish() })
       if (turn !== j.turn) return rec.cancel()
       j.rec = rec
       j.skip = Math.max(0, lead - 0.4)
       setPhase('rec')
-      if (withSong) void player.clip(seg.start - lead, seg.end + 0.3, 1)
+      if (withSong) void player.clip(seg.start - lead, seg.end + 0.3, 1, null)
     } catch (e) {
       if (turn !== j.turn) return
       useApp.getState().say((e as Error).message)
@@ -211,7 +224,7 @@ export function Practice() {
     }
   }
   const tip = {
-    idle: stage === 'read' ? '点一下，把这句读出来' : withSong ? '点一下，跟着原唱唱这句' : '点一下，唱这句',
+    idle: stage === 'read' ? '点一下，把这句读出来' : withSong ? `点一下，跟着${vocal ? '原唱' : '伴奏'}唱这句` : '点一下，唱这句',
     wait: '正在打开麦克风…',
     rec: withSong ? '跟着唱…唱完会自动停' : '正在听…说完会自动停，也可以再点一下',
     judge: ear ? '正在逐字比对…' : '正在处理录音…',
@@ -243,7 +256,7 @@ export function Practice() {
       <section className="stage">
         <div className="stage-top">
           <Seg label="练习方式" value={stage} options={STAGES} onChange={(v) => (setStage(v), reset(), setTries(0))} />
-          <p>{stage === 'read' ? '先不管旋律，把每个音读准，评分更可靠。' : '跟着旋律唱。长音和转音容易误判，把握不大时会标“不确定”。'}</p>
+          <p>{stage === 'read' ? '先不管旋律，把每个音读准，评分更可靠。' : '跟着旋律唱。长音、转音听不准时，会标“不确定”。'}</p>
         </div>
 
         <div className={'stage-line ' + phase}>
@@ -257,8 +270,9 @@ export function Practice() {
         </div>
 
         <div className="demo">
-          <Btn icon="ear" onClick={() => void speak(text, track.lang, slow)}>AI 慢读</Btn>
+          {seg && <Btn icon="headphones" onClick={() => (hush(), void player.once(index, 1))}>听原唱</Btn>}
           {seg && <Btn icon="slow" onClick={() => (hush(), void player.once(index, slow))}>原唱慢放</Btn>}
+          <Btn icon="ear" onClick={() => void speak(text, track.lang, slow)}>慢读</Btn>
           <label className="demo-rate">
             <span>{slow.toFixed(1)} 倍</span>
             <Slider label="示范速度" min={0.4} max={1} step={0.1} value={slow} onChange={setSlow} />
@@ -273,10 +287,14 @@ export function Practice() {
             <Icon n={phase === 'rec' ? 'pause' : 'mic'} />
           </button>
           <p role="status">{tip}</p>
-          {stage === 'sing' && seg && native && (
-            <Switch on={along} onChange={() => useApp.getState().set({ along: !along })} hint={phones ? '请戴耳机，免得把原唱录进去' : '会尽量消掉音箱里的歌声'}>放着原唱一起唱</Switch>
+          {seg && stage === 'sing' && (
+              <Seg label="唱的时候放什么" value={!music ? 'none' : vocal ? 'vocal' : 'band'} options={WITH} onChange={(v) => (useApp.getState().set({ music: v !== 'none' }), v !== 'none' && (v === 'vocal') !== vocal && player.vocal(!vocal))} />
           )}
-          <EarMenu track={track} />
+          <div className="rec-more">
+            {seg && stage === 'read' && <Toggle on={vocal} onChange={() => player.vocal(!vocal, true)} tip={vocal ? '选了一句，先放一遍原唱' : '选句子时不出声，想听就点“听原唱”'}>选句时放原唱</Toggle>}
+            {withSong && native && <Toggle on={headset} onChange={() => useApp.getState().set({ headset: !headset })} tip={headset ? '只录到你的声音，评分最准' : '没戴的话，会尽量消掉音箱里的歌声'}>我戴着耳机</Toggle>}
+            <EarMenu track={track} />
+          </div>
         </div>
       </section>
 
@@ -388,15 +406,7 @@ function Result({ track, line, text, stage, take, verdict, why, slow, seg, index
             </p>
             {note ? (
               <p className="slip-ai"><Icon n="spark" />{note.why}{note.how && <><br />{note.how}</>}</p>
-            ) : h && (
-              <div className="sound">
-                <Mouth sound={h} />
-                <div>
-                  <b>{HARD[h].s} <code>{HARD[h].ipa}</code></b>
-                  <p>{HARD[h].tip}</p>
-                </div>
-              </div>
-            )}
+            ) : h && <HardSound h={h} />}
           </article>
         )
       })}

@@ -1,17 +1,20 @@
 import { create } from 'zustand'
 import { persist, type PersistStorage } from 'zustand/middleware'
-import { has, keep, native, trackById } from './catalog'
+import { has, keep, native, phone, trackById } from './catalog'
 import type { Provider } from './core/ai'
 import type { ImportItem } from './core/api'
 import type { PackId, PackState } from './core/packs'
 import { fitSong, fitTo, type Range, type Tone } from './core/pitch'
-import { timingOf, TRACKS, type Lang } from './data/songs'
+import type { Folder, Peer, Score, Slip, Vocab } from './core/sync'
+import type { Lang } from './core/words'
+import { timingOf } from './data/songs'
 import type { ThemeId } from './data/themes'
 import { bgsOf } from './data/themes'
 import { melodyOf } from './lib/synth'
 import { player, usePlayer, type Player } from './player'
 
 export { player, usePlayer }
+export type { Folder, Score, Slip, Vocab }
 
 /** 浏览器样稿里的示例接口；电脑版由用户自己添加。 */
 export const PROVIDERS = [
@@ -29,21 +32,6 @@ native?.on('pack', (p) => usePacks.setState({ [p.id]: p }))
 export const usePaths = create(() => ({ download: native?.boot.download ?? '', dirs: native?.boot.dirs ?? [] }))
 native?.on('paths', (p) => usePaths.setState(p))
 
-export interface Folder {
-  id: string
-  name: string
-  tracks: string[]
-}
-export interface Vocab {
-  key: string
-  t: string
-  r: string
-  m: string
-  lang: Lang
-  trackId: string
-  line: number
-  level: number // 0 新词 → 3 已记住
-}
 export type Layer = 'reading' | 'original' | 'zh' | 'hard' | 'kana'
 
 interface Data {
@@ -78,27 +66,17 @@ interface Data {
   often: Record<string, Slip> // 常错的音
   models: Record<string, string> // 语音功能改用的模型：“hear|接口编号” → 模型名
   mic: string // 选用的麦克风，空 = 系统默认
-  along: boolean // 唱的时候放着原唱
+  vocal: boolean // 原唱开着。关掉只剩伴奏
+  music: boolean // 跟唱时放着音乐一起唱
   desk: boolean // 桌面歌词
   deskLock: boolean
   deskSize: number
   toTray: boolean // 点关闭时缩到托盘继续播放
-  phones: boolean // 戴着耳机。没戴时要消掉音箱里的歌声，录到的声音会差一些
-}
-/** 一句的跟唱成绩。按原句保存，换歌词版本也还在。 */
-export interface Score {
-  best: number
-  last: number
-  n: number
-}
-export interface Slip {
-  n: number // 错过几次
-  id: string // 最近一次错在哪首歌的哪一句
-  text: string
+  headset: boolean // 戴着耳机。没戴时要消掉音箱里的歌声，录到的声音会差一些
 }
 interface Ui {
   toast: { id: number; text: string } | null
-  modal: null | { type: 'folder'; track?: string } | { type: 'find'; track: string } | { type: 'import' } | { type: 'delete'; folder: string } | { type: 'provider'; edit?: Provider } | { type: 'forget'; track: string } | { type: 'lyrics'; track: string; tab: 'search' | 'text' }
+  modal: null | { type: 'licenses' } | { type: 'voice'; lang: Lang; text?: string } | { type: 'pair' } | { type: 'scan' } | { type: 'fromPc' } | { type: 'link'; url: string } | { type: 'unpair'; peer: Peer } | { type: 'folder'; track?: string } | { type: 'find'; track: string } | { type: 'import' } | { type: 'delete'; folder: string } | { type: 'provider'; edit?: Provider; say?: Lang } | { type: 'tune' } | { type: 'forget'; track: string } | { type: 'lyrics'; track: string; tab: 'search' | 'text' }
   imports: ImportItem[] | null // 最近一次导入的结果
   importing: { done: number; total: number } | null
   themeOpen: boolean
@@ -177,8 +155,9 @@ export const useApp = create<Data & Ui & Actions>()(
       often: {},
       models: {},
       mic: '',
-      along: false,
-      phones: true,
+      vocal: true,
+      music: true,
+      headset: false,
       desk: false,
       deskLock: false,
       deskSize: 30,
@@ -250,6 +229,7 @@ const parse = (): Route => {
   const [page = 'discover', arg] = location.hash.replace(/^#\/?/, '').split('/')
   return { page: page || 'discover', arg }
 }
+if (!location.hash) history.replaceState(null, '', '#/discover') // 从这一页往前没有别的页，返回键不会多按一次
 export const useRoute = create<Route>(() => parse())
 window.addEventListener('hashchange', () => useRoute.setState({ arg: undefined, ...parse() }))
 export const go = (to: string) => void (location.hash = '/' + to)
@@ -261,7 +241,7 @@ native?.on('gone', (ids) => {
   if (liked.some((id) => !stay(id))) set({ liked: liked.filter(stay) })
   if (folders.some((f) => f.tracks.some((id) => !stay(id)))) set({ folders: folders.map((f) => ({ ...f, tracks: f.tracks.filter(stay) })) })
 })
-native?.on('failed', (f) => f.why && useApp.getState().say(f.id === 'follow' ? f.why : `《${trackById(f.id).title}》没有下载成功：${f.why}`))
+native?.on('failed', (f) => f.why && useApp.getState().say(f.id === 'follow' ? f.why : `《${trackById(f.id).title}》没有${f.up ? '传到电脑' : phone && trackById(f.id).real?.source === 'import' ? '传过来' : '下载成功'}：${f.why}`))
 native?.on('scan', (p) => useApp.getState().importing && useApp.getState().set({ importing: p }))
 
 /** 执行一次导入，并在导入窗口里显示结果。 */
@@ -277,10 +257,10 @@ export async function runImport(job: () => Promise<ImportItem[]>) {
     set({ importing: null })
   }
 }
-/** 音乐库里要显示的歌：在电脑上有文件的、喜欢的、收藏过的。只听过一次的不算。 */
+/** 音乐库里要显示的歌：在这里有文件的、喜欢的、收藏过的。只听过一次的不算。 */
 export const inLibrary = (id: string, s: { liked: string[]; folders: Folder[] }) => {
   const song = trackById(id).real
-  return has(id) && (!!song?.have?.length || song?.source === 'import' || s.liked.includes(id) || s.folders.some((f) => f.tracks.includes(id)))
+  return has(id) && (!!song?.have?.length || (song?.source === 'import' && !song.away) || s.liked.includes(id) || s.folders.some((f) => f.tracks.includes(id)))
 }
 
 /* ---------- 音域和选调 ---------- */

@@ -22,7 +22,7 @@ export const PACKS: Record<PackId, PackInfo> = {
   },
   split: {
     name: '人声分离',
-    use: '从歌里分出人声，自动看出一首歌有多高、该升几个调还是降几个调',
+    use: '关掉原唱时，做出干净的伴奏；还能听出原唱的旋律，教你每个词怎么唱、该升几个调还是降几个调',
     url: G + 'download/source-separation-models/sherpa-onnx-spleeter-2stems-int8.tar.bz2',
     size: 48623481,
     sha256: 'c5dc8edfa08cc9a6d82670fcca15cfe671e446385e1a28c9da8c1816d238ea17',
@@ -36,7 +36,7 @@ export interface PackState {
   got: number // step 是 get 时已经下载的字节数；none 时大于 0 表示上次没下完
 }
 export const diskOf = (p: PackInfo) => Object.values(p.files).reduce((a, b) => a + b, 0)
-export const mb = (n: number) => `${Math.round(n / 1e6)} MB`
+export const mb = (n: number) => `${n < 1e7 ? Math.max(0.1, n / 1e6).toFixed(1) : Math.round(n / 1e6)} MB`
 
 /** 一段歌分离以后，每隔 HOP 秒听一次的结果。 */
 export interface Frames {

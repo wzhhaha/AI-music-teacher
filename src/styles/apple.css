@@ -7,6 +7,7 @@
   --shadow: 0 24px 70px rgb(20 20 50 / 0.24), 0 2px 8px rgb(20 20 50 / 0.08);
   --glass: blur(34px) saturate(1.8);
   --rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.85);
+  --pop: color-mix(in srgb, var(--panel) 60%, rgb(255 255 255 / 0.62)); --pop-shadow: var(--rim), var(--shadow); --pop-line: transparent;
 }
 [data-theme='apple'][data-tone='dark'] {
   color-scheme: dark;
@@ -15,6 +16,7 @@
   --line: rgb(255 255 255 / 0.13); --hover: rgb(255 255 255 / 0.1);
   --ok: #6fdca4; --bad: #ff8b8b; --unsure: #ffc76b;
   --rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.2);
+  --pop: rgb(38 38 48 / 0.86);
 }
 [data-theme='apple'] .mesh { background: color-mix(in srgb, var(--c2) 26%, #fbfbfd); animation: fade 1s both; }
 [data-theme='apple'] .mesh i { position: absolute; width: 74vmax; height: 74vmax; border-radius: 50%; filter: blur(70px); opacity: 0.5; animation: drift 34s ease-in-out infinite alternate; }
@@ -29,8 +31,7 @@
 [data-theme='apple'][data-tone='dark'] .mesh::after { background: rgb(8 8 14 / 0.34); }
 
 [data-theme='apple'] :is(.panel, .side, .bar, .phone-note) { backdrop-filter: var(--glass); box-shadow: var(--rim), 0 6px 24px rgb(20 20 50 / 0.06); }
-[data-theme='apple'] :is(.pop, .dialog, .drawer, .mini) { background: color-mix(in srgb, var(--panel) 60%, rgb(255 255 255 / 0.62)); box-shadow: var(--rim), var(--shadow); }
-[data-theme='apple'][data-tone='dark'] :is(.pop, .dialog, .drawer, .mini) { background: rgb(38 38 48 / 0.86); }
+[data-theme='apple'] :is(.pop, .dialog, .drawer, .mini) { background: var(--pop); box-shadow: var(--pop-shadow); }
 [data-theme='apple'] .side { margin: 12px 0 0 12px; border-radius: 22px; background: var(--panel); padding: 16px 10px; }
 [data-theme='apple'] .bar { margin: 12px; border-radius: 26px; background: var(--panel); min-height: 72px; padding: 6px 18px 6px 12px; }
 [data-theme='apple'] .bar-cover { --cover-r: 11px; }

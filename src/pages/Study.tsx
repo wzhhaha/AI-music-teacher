@@ -8,7 +8,7 @@ import { LANG_NAME, LANG_TAG, timingOf, type Lang, type Track, type Word } from 
 import { explain, importLyricsFor, lookup, openLesson, patchLyrics, saveFix, translate, useJob, useStudy, change, viewVersion } from '../lesson'
 import { player, segOf, useFollowed, usePlayer } from '../player'
 import { useApp, useProviders } from '../store'
-import { attempt, Btn, FolderMenu, Heart, Pop } from '../ui/bits'
+import { attempt, Btn, FolderMenu, Heart, Pop, Select, VocalSwitch } from '../ui/bits'
 import { Cover } from '../ui/Cover'
 import { Icon } from '../ui/Icon'
 
@@ -37,6 +37,7 @@ export function Listening({ track }: { track: Track }) {
           <div className="row">
             <Heart id={track.id} />
             <FolderMenu id={track.id} />
+            <VocalSwitch id={track.id} />
             {song.page && <Btn icon="link" onClick={() => attempt(native?.open(song.page!))}>来源网页</Btn>}
             {track.source === 'preview' && <Btn icon="spark" onClick={() => modal({ type: 'find', track: track.id })}>找完整版</Btn>}
           </div>
@@ -48,6 +49,10 @@ export function Listening({ track }: { track: Track }) {
               <b>正在找歌词…</b>
               <p>先看歌曲文件里有没有，再到 LRCLIB 歌词库匹配。</p>
               <i className="load" />
+              <div className="row late">
+                <Btn icon="upload" onClick={() => importLyrics(track.id)}>导入文件</Btn>
+                <Btn icon="pencil" onClick={() => openLyrics(track.id, 'text')}>粘贴</Btn>
+              </div>
             </div>
           ) : (
             <div>
@@ -105,9 +110,7 @@ export function LyricMenu({ track, setMode }: { track: Track; setMode: (m: Mode)
             {item('upload', '导入歌词文件', '支持 LRC 和 TXT', then(() => importLyrics(id)))}
             <label className="field-row menu-pick">
               语言
-              <select className="input" value={lyrics.lang} onChange={(e) => attempt(patchLyrics(id, { lang: e.target.value as Lang, sure: true }))}>
-                {(['ja', 'ko', 'en', 'yue', 'und'] as Lang[]).map((l) => <option key={l} value={l}>{LANG_NAME[l] || '普通话或其他'}</option>)}
-              </select>
+              <Select value={lyrics.lang} options={(['ja', 'ko', 'en', 'yue', 'und'] as Lang[]).map((l) => [l, LANG_NAME[l] || '普通话或其他'] as const)} onChange={(lang) => attempt(patchLyrics(id, { lang, sure: true }))} />
             </label>
           </div>
         )

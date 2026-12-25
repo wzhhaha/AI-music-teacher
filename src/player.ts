@@ -1,13 +1,17 @@
 // 播放器：示例歌曲、真实歌曲和“跟随播放”共用一个状态。
 import { create } from 'zustand'
-import { has, keep, native, readCover, remember, trackById, useCatalog } from './catalog'
+import { bandOf, loseBand, makeBand, stopBand } from './band'
+import { has, HERE, keep, native, phone, remember, trackById, useCatalog } from './catalog'
 import type { NowPlaying } from './core/api'
 import { nearest, type Tier } from './core/song'
 import { timingOf, TRACKS } from './data/songs'
 import { audioContext } from './lib/mic'
 import { trackUrl } from './lib/synth'
 import shiftCode from './lib/shift.worklet.ts?worker&url'
-import { useApp } from './store'
+import voiceCode from './lib/voice.worklet.ts?worker&url'
+import { mb, PACKS } from './core/packs'
+import { packOn, useApp } from './store'
+import { picture } from './ui/Cover'
 
 export type Mode = 'list' | 'one' | 'shuffle'
 export interface Player {
@@ -44,7 +48,7 @@ export const usePlayer = create<Player>(() => ({
   key: 0,
   volume: last.volume ?? 0.8,
   loop: null,
-  mode: last.mode ?? 'list',
+  mode: last.mode === 'one' || last.mode === 'shuffle' ? last.mode : 'list',
   queue: (last.queue ?? []).filter(has),
   tier: '',
 }))
@@ -56,31 +60,92 @@ const audio = new Audio()
 audio.preservesPitch = true
 audio.crossOrigin = 'anonymous' // 升降调要读声音数据
 
-/* 升降调：第一次用到时才把声音接到处理器上，平时直接播放 */
-let shifter: Promise<AudioWorkletNode> | null = null
-async function connect() {
-  const ac = await audioContext()
-  await ac.audioWorklet.addModule(shiftCode)
-  const node = new AudioWorkletNode(ac, 'shift', { outputChannelCount: [2] })
-  ac.createMediaElementSource(audio).connect(node).connect(ac.destination)
-  return node
+/* 升降调和去掉人声：用到时才把声音接到处理器上，平时直接播放，一点延迟都没有 */
+interface Rig {
+  from: AudioNode
+  voice: AudioWorkletNode // 去掉人声
+  shift: AudioWorkletNode // 升降调
+  out: GainNode
+  now: string // 现在怎么接的
 }
-async function applyKey(n: number) {
-  if (!n && !shifter) return
+let rig: Promise<Rig> | null = null
+async function connect(): Promise<Rig> {
+  const ac = await audioContext()
+  await Promise.all([voiceCode, shiftCode].map((code) => ac.audioWorklet.addModule(code)))
+  const [voice, shift] = ['voice', 'shift'].map((name) => new AudioWorkletNode(ac, name, { outputChannelCount: [2] }))
+  const out = ac.createGain()
+  const from = ac.createMediaElementSource(audio)
+  from.connect(out).connect(ac.destination)
+  voice.port.onmessage = ({ data }) => data && usePlayer.getState().playing && say(`这首歌左右两边的声音一样，用这个办法去不掉人声。${wantPack()}`)
+  return { from, voice, shift, out, now: '' }
+}
+async function route() {
+  const plan = () => (cutting() ? 'v' : '') + (usePlayer.getState().key ? 's' : '')
+  if (!plan() && !rig) return
   try {
-    const node = await (shifter ??= connect())
-    node.parameters.get('ratio')!.value = 2 ** (usePlayer.getState().key / 12)
+    const r = await (rig ??= connect())
+    r.shift.parameters.get('ratio')!.value = 2 ** (usePlayer.getState().key / 12)
+    if (r.now === plan()) return
+    // 换接法时先收小声，再放出来，不会有爆音
+    const { gain, context } = r.out
+    gain.setTargetAtTime(0, context.currentTime, 0.006)
+    await new Promise((ok) => setTimeout(ok, 40))
+    r.now = plan()
+    const chain = [r.from, ...(r.now.includes('v') ? [r.voice] : []), ...(r.now.includes('s') ? [r.shift] : []), r.out]
+    for (const n of [r.from, r.voice, r.shift]) n.disconnect()
+    for (const n of [r.voice, r.shift]) n.port.postMessage(0)
+    chain.reduce((a, b) => a.connect(b))
+    gain.setTargetAtTime(1, context.currentTime + 0.01, 0.01)
   } catch {
-    shifter = null
+    rig = null
     usePlayer.setState({ key: 0 })
-    say('这台电脑不能升降调，已经用回原调。')
+    useApp.getState().set({ vocal: true })
+    say(`${HERE}处理不了声音，已经恢复成原来的播放。`)
   }
 }
-let loaded = ''
+
+/* ---------- 放哪一份声音 ---------- */
+let loaded = '' // 已经载入的歌
+let bare = false // 载入的这一份本来就没有人声
+let solo: boolean | null = null // 只播一段时要不要人声，null 表示按“原唱”开关来
 let turn = 0 // 每次换歌加一，先点的歌慢加载完也不会盖掉后点的
+let ask = 0 // 每次点播放或暂停加一，加载时又按了暂停，加载完就不再响
 let onceEnd: number | null = null // 只播一段时的停止点
 let keepRate = 1
 let misses = 0 // 连续播放失败的次数
+
+const wantVoice = () => solo ?? useApp.getState().vocal
+/** 要不要用处理器去掉人声：关了原唱，又没有现成的伴奏。 */
+const cutting = () => !!loaded && !wantVoice() && !bare && !!trackById(loaded).real
+async function sourceOf(id: string, tier: string): Promise<{ url: string; bare: boolean }> {
+  const track = trackById(id)
+  const want = !wantVoice()
+  if (!track.real) return { url: await trackUrl(track, want), bare: want }
+  const band = want && (await bandOf(id))
+  return band ? { url: band, bare: true } : { url: mediaUrl(id, tier), bare: false }
+}
+/** 换成另一份声音，从现在的位置接着放。 */
+function swap(url: string) {
+  const { time, rate, playing } = usePlayer.getState()
+  usePlayer.setState({ loading: true })
+  audio.src = url
+  audio.currentTime = time
+  audio.playbackRate = rate
+  if (playing) void audio.play().catch(() => {})
+}
+/** 让声音和“原唱”开关、升降调一致。 */
+async function fit() {
+  const mine = turn
+  const id = loaded
+  if (!id || following()) return
+  const src = await sourceOf(id, usePlayer.getState().tier)
+  if (mine !== turn || loaded !== id) return
+  if (src.bare !== bare) ((bare = src.bare), swap(src.url))
+  void route()
+  if (useApp.getState().vocal || bare || !trackById(id).real) return stopBand()
+  void makeBand(id).then((ok) => ok && (say('更干净的伴奏准备好了，已经换上。'), void fit()), (e) => say(`没做成更干净的伴奏：${(e as Error).message}`))
+}
+const wantPack = () => (packOn('split') ? '' : phone ? '' : `在设置里下载“${PACKS.split.name}”（${mb(PACKS.split.size)}），就能去得干净。`)
 
 const LIMIT = 30
 const limitOf = (id: string) => (!trackById(id).real && trackById(id).source === 'preview' ? LIMIT : Infinity)
@@ -94,8 +159,28 @@ export function tierOf(id: string, want: string): Tier | undefined {
 
 function endClip() {
   if (onceEnd === null) return
-  onceEnd = null
+  onceEnd = solo = null
   player.rate(keepRate)
+  void fit()
+}
+/** 开始播放。成功出声返回 true；中途又按了别的，或者播放不了，返回 false。 */
+async function start(id: string, at?: number): Promise<boolean> {
+  const s = usePlayer.getState()
+  const mine = ++ask
+  usePlayer.setState({ playing: true }) // 点了就变成“暂停”按钮，加载时再点一下就是不放了
+  if (loaded !== id || at !== undefined) await player.load(id, at ?? (id === s.trackId ? s.time : 0))
+  else await fit()
+  if (loaded !== id || mine !== ask) return false
+  try {
+    await audio.play()
+    watch()
+    return mine === ask
+  } catch (e) {
+    if ((e as Error).name !== 'NotAllowedError') return false // 换歌被打断，或加载失败（由 error 事件提示）
+    usePlayer.setState({ playing: false })
+    say('浏览器拦住了自动播放，请再点一次播放。')
+    return false
+  }
 }
 
 /**
@@ -143,9 +228,20 @@ audio.addEventListener('ended', () => {
     void audio.play()
   } else player.skip(1)
 })
+let changing = false // 正在换歌，这时停下来是正常的
 audio.addEventListener('waiting', () => following() || usePlayer.setState({ loading: true }))
 for (const e of ['playing', 'canplay', 'seeked']) audio.addEventListener(e, () => usePlayer.setState({ loading: false }))
-audio.addEventListener('playing', () => (misses = 0))
+audio.addEventListener('playing', () => ((misses = 0), (changing = false)))
+// 来电话、别的软件要出声时，系统会直接停掉播放器，打完电话又接着放。界面上的按钮要跟着变
+audio.addEventListener('pause', () => {
+  if (changing || audio.ended || !audio.paused || following()) return
+  if (usePlayer.getState().playing) usePlayer.setState({ playing: false })
+})
+audio.addEventListener('play', () => {
+  if (!loaded || following() || usePlayer.getState().playing) return
+  usePlayer.setState({ playing: true })
+  watch()
+})
 audio.addEventListener('durationchange', () => {
   const { trackId } = usePlayer.getState()
   if (loaded === trackId && trackById(trackId).real && Number.isFinite(audio.duration)) usePlayer.setState({ dur: audio.duration })
@@ -153,6 +249,7 @@ audio.addEventListener('durationchange', () => {
 audio.addEventListener('error', () => {
   const { trackId, queue, playing } = usePlayer.getState()
   if (loaded !== trackId || following()) return
+  if (bare && trackById(trackId).real) return loseBand(trackId), void fit() // 做好的伴奏读不出来，改用原来的文件
   loaded = ''
   usePlayer.setState({ loading: false, playing: false })
   const { title, real } = trackById(trackId)
@@ -195,49 +292,55 @@ export const player = {
     const tier = tierOf(id, useApp.getState().quality) ?? ''
     const key = useApp.getState().keys[id] ?? 0
     usePlayer.setState({ time: at, tier, key, dur: Math.min(timingOf(track).dur, limitOf(id)) })
-    void applyKey(key)
-    if (loaded !== id) {
-      usePlayer.setState({ loading: true })
-      audio.pause()
-      const src = track.real ? mediaUrl(id, tier) : await trackUrl(track)
-      if (mine !== turn) return
+    if (loaded !== id) (usePlayer.setState({ loading: true }), (changing = !audio.paused), audio.pause())
+    const src = await sourceOf(id, tier)
+    if (mine !== turn) return
+    if (loaded !== id || bare !== src.bare) {
+      if (loaded !== id) (keep(id), void rig?.then((r) => r.voice.port.postMessage(0)))
       loaded = id
-      audio.src = src
-      keep(id)
+      bare = src.bare
+      audio.src = src.url
       if (!track.real) usePlayer.setState({ loading: false })
     }
     audio.currentTime = at
     audio.playbackRate = usePlayer.getState().rate
     audio.volume = usePlayer.getState().volume
+    void fit()
   },
   /** list：从哪个列表里点的，播完接着放这个列表。 */
   async play(id?: string, at?: number, list?: string[]) {
-    const s = usePlayer.getState()
-    const target = id ?? s.trackId
+    endClip()
+    const target = id ?? usePlayer.getState().trackId
     const { real } = trackById(target)
-    if (real?.problem || real?.missing) return say(real.problem ?? '文件不在原来的位置了。放回去，或者重新导入，就能接着播放。')
+    if (real?.problem || real?.missing) return say(real.problem ?? (real.away ? `这首歌的文件不在${HERE}上。从${phone ? '电脑' : '手机'}传过来，或者重新导入，就能播放。` : '文件不在原来的位置了。放回去，或者重新导入，就能接着播放。'))
     if (list) usePlayer.setState({ queue: list.filter((x) => !trackById(x).real?.problem && !trackById(x).real?.missing) })
-    if (loaded !== target || at !== undefined) await player.load(target, at ?? (target === s.trackId ? s.time : 0))
-    if (loaded !== target) return // 加载时又点了别的歌
-    usePlayer.setState({ playing: true })
-    try {
-      await audio.play()
-      watch()
-    } catch (e) {
-      if ((e as Error).name !== 'NotAllowedError') return // 换歌被打断，或加载失败（由 error 事件提示）
-      usePlayer.setState({ playing: false })
-      say('浏览器拦住了自动播放，请再点一次播放。')
-    }
+    await start(target, at)
   },
   pause() {
+    ask++
     audio.pause()
     usePlayer.setState({ playing: false })
+    endClip()
+  },
+  /** 打开或关掉原唱。quiet 表示不用解释。 */
+  vocal(on: boolean, quiet = false) {
+    useApp.getState().set({ vocal: on })
+    const id = usePlayer.getState().trackId
+    if (on || quiet) void 0
+    else if (!trackById(id).real) say('示例歌是合成的，没有真人演唱，这里关掉的是主旋律。')
+    else
+      void bandOf(id).then((ready) => {
+        if (ready || useApp.getState().vocal) return
+        if (packOn('split')) say('先用快的办法去掉人声。更干净的伴奏正在后台准备，好了会自动换上。')
+        else say(phone ? '已经尽量去掉人声。有的歌会留下一点回声，这是正常的。' : `已经尽量去掉人声，有的歌会留下一点回声。${wantPack()}`)
+      })
+    void fit()
   },
   toggle() {
     const f = following()
     if (f) return void native!.control(f.app, f.playing ? 'pause' : 'play')
     if (usePlayer.getState().playing) player.pause()
-    else (endClip(), void player.play())
+    else void player.play()
   },
   seek(t: number) {
     const f = following()
@@ -266,7 +369,7 @@ export const player = {
     const { [trackId]: _, ...rest } = useApp.getState().keys
     useApp.getState().set({ keys: n ? { ...rest, [trackId]: n } : rest })
     usePlayer.setState({ key: n })
-    void applyKey(n)
+    void route()
   },
   volume(v: number) {
     audio.volume = v
@@ -274,16 +377,11 @@ export const player = {
   },
   /** 换音质，从现在的位置接着放。 */
   quality(q: string) {
-    const { trackId, playing, time } = usePlayer.getState()
+    const { trackId } = usePlayer.getState()
     if (q !== 'prev') useApp.getState().set({ quality: q })
     if (!trackById(trackId).real || q === usePlayer.getState().tier) return
     usePlayer.setState({ tier: q })
-    if (loaded !== trackId) return
-    usePlayer.setState({ loading: true })
-    audio.src = mediaUrl(trackId, q)
-    audio.currentTime = time
-    audio.playbackRate = usePlayer.getState().rate
-    if (playing) void audio.play().catch(() => {})
+    if (loaded === trackId && !bare) swap(mediaUrl(trackId, q))
   },
   loop(line: number | null) {
     const seg = line === null ? null : segOf(line)
@@ -291,31 +389,34 @@ export const player = {
     usePlayer.setState({ loop: line })
     if (seg) void player.play(undefined, seg.start)
   },
-  /** 只播放一小段（一句或一个词），播完停下并恢复原来的速度。 */
-  async clip(start: number, end: number, rate: number) {
-    const s = usePlayer.getState()
-    if (onceEnd === null) keepRate = s.rate
+  /** 只播放一小段（一句或一个词），播完停下并恢复原来的速度。voice 是要不要人声，null 表示按“原唱”开关来。 */
+  async clip(from: number, to: number, rate: number, voice: boolean | null = true) {
+    const { trackId } = usePlayer.getState()
+    if (onceEnd === null) keepRate = usePlayer.getState().rate
+    onceEnd = Infinity // 还没开始播，先占住
+    solo = voice
     usePlayer.setState({ loop: null })
-    await player.play(s.trackId, start)
+    if (!(await start(trackId, from))) return
     player.rate(rate)
-    onceEnd = end
+    onceEnd = to
   },
-  once(line: number, rate: number) {
-    const seg = segOf(line)
+  once(line: number, rate: number, quiet = false) {
+    const seg = segOf(line, quiet)
     return seg && player.clip(seg.start, seg.end - 0.05, rate)
   },
 }
-/** 一句的起止时间。没对好时间或不在试听片段里时给出提示。 */
-export function segOf(line: number) {
+/** 一句的起止时间。没对好时间或不在试听片段里时给出提示，quiet 表示不用提示。 */
+export function segOf(line: number, quiet = false) {
   const { trackId, dur } = usePlayer.getState()
   const seg = timingOf(trackById(trackId)).lines[line]
-  if (following()) return void say('跟随播放时控制不了原来的播放器，不能单句播放。')
-  if (!seg || !Number.isFinite(seg.start)) return void say('先给歌词对好时间，才能单句播放。')
-  if (seg.end <= 0 || (dur && seg.start >= dur)) return void say('这一句不在这段试听里。')
+  const no = (why: string) => void (quiet || say(why))
+  if (following()) return no('跟随播放时控制不了原来的播放器，不能单句播放。')
+  if (!seg || !Number.isFinite(seg.start)) return no('先给歌词对好时间，才能单句播放。')
+  if (seg.end <= 0 || (dur && seg.start >= dur)) return no('这一句不在这段试听里。')
   return { ...seg, start: Math.max(0, seg.start) }
 }
 export const songUrl = (id: string) => mediaUrl(id, tierOf(id, useApp.getState().quality) ?? '')
-const mediaUrl = (id: string, tier: string) => `media://song/${encodeURIComponent(id)}?tier=${tier}`
+const mediaUrl = (id: string, tier: string) => phone ? phone.song(id, tier) : `media://song/${encodeURIComponent(id)}?tier=${tier}`
 
 /* ---------- 跟随播放 ---------- */
 interface Follow {
@@ -418,12 +519,11 @@ native?.on('failed', (f) => f.id === 'follow' && stopFollow())
 /* ---------- 封面颜色、系统媒体面板和记住上次的歌 ---------- */
 async function paint(id: string) {
   const { title, artist, real } = trackById(id)
-  const ms = navigator.mediaSession
+  const ms = navigator.mediaSession // 手机上换成了自己的通知栏控制，见 src/phone/bar.ts
   const show = (art?: string | null) => (ms.metadata = new MediaMetadata({ title, artist, album: real?.album ?? '', artwork: art ? [{ src: art, sizes: '256x256', type: 'image/jpeg' }] : [] }))
   const mine = !id.startsWith('fo:')
   if (mine) show()
-  if (!real?.art) return
-  const art = await readCover(id)
+  const art = await picture(id)
   if (mine && usePlayer.getState().trackId === id) show(art)
 }
 if (native) {

@@ -1,7 +1,9 @@
 // 升降调，速度不变。做法是 WSOLA：把声音切成互相重叠的小段，用别的速度念出来，
 // 每段的起点挪一点点，让它和上一段的波形对齐，接缝就听不出来。
 declare const sampleRate: number
-declare class AudioWorkletProcessor {}
+declare class AudioWorkletProcessor {
+  port: MessagePort
+}
 declare function registerProcessor(name: string, type: unknown): void
 
 const SIZE = 1 << 15
@@ -78,5 +80,10 @@ class Shift extends AudioWorkletProcessor {
     this.wrote += n
     return true
   }
+  constructor() {
+    super()
+    this.port.onmessage = () => [...this.ring, this.sum].forEach((x) => x.fill(0)) // 重新接上时，忘掉之前的声音
+  }
 }
 registerProcessor('shift', Shift)
+export {}

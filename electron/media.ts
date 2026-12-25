@@ -6,9 +6,9 @@ import { readFile, stat, writeFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import type { Tier } from '../src/core/song'
-import type { Db } from './db'
-import { extOf, MIME } from './files'
-import type { Library } from './library'
+import type { Db } from '../src/host/db'
+import { extOf, MIME } from '../src/host/files'
+import type { Library } from '../src/host/library'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
@@ -69,7 +69,7 @@ async function localAudio(path: string, range: string | null) {
   })
 }
 
-export function serve(ui: string, db: Db, lib: Library, covers: Covers, speech: (name: string) => string) {
+export function serve(ui: string, db: Db, lib: Library, covers: Covers, speech: (name: string) => string, band: (name: string) => string) {
   protocol.handle('app', async (req) => {
     const path = decodeURIComponent(new URL(req.url).pathname)
     const file = normalize(join(ui, path === '/' ? 'index.html' : path))
@@ -95,6 +95,7 @@ export function serve(ui: string, db: Db, lib: Library, covers: Covers, speech: 
         return new Response(data as BodyInit, { headers: { 'content-type': data[0] === 0xff ? 'image/jpeg' : (r.headers.get('content-type') ?? 'image/jpeg'), ...open } })
       }
       if (u.hostname === 'speech') return new Response(await readFile(speech(id)), { headers: { 'content-type': 'audio/mpeg' } })
+      if (u.hostname === 'band' && /^[0-9a-f]{40}\.ogg$/.test(id)) return await localAudio(band(id), req.headers.get('range'))
       if (u.hostname === 'song') {
         const tier = u.searchParams.get('tier') as Tier
         const range = req.headers.get('range')

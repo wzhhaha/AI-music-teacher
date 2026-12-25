@@ -1,6 +1,6 @@
 # 打包成 Windows 程序。命令：npm run dist
-appId: ai-jiaochang
-productName: AI教唱
+appId: ai-jiaochang # 靠它认出已经装好的旧版本，软件改名也不能动
+productName: AI-SING
 copyright: 仅供个人使用
 directories: { output: release }
 files:
@@ -26,13 +26,13 @@ nsis:
   include: tools/installer/installer.nsh
   installerHeader: tools/installer/header.bmp
   installerSidebar: tools/installer/sidebar.bmp
-  artifactName: AI教唱 安装包.exe
+  artifactName: AI-SING 安装包.exe
   createDesktopShortcut: false # 由安装向导里的勾选决定
   createStartMenuShortcut: true
-  shortcutName: AI教唱
+  shortcutName: AI-SING
   installerIcon: assets/icon.ico
   uninstallerIcon: assets/icon.ico
-  uninstallDisplayName: AI教唱
+  uninstallDisplayName: AI-SING
   installerLanguages: [zh_CN]
   language: '2052'
   deleteAppDataOnUninstall: false # 卸载后保留音乐库、收藏和译文

@@ -1,15 +1,12 @@
-// 歌词、译文和讲解的保存与获取。网络请求和文件读取都在主程序里完成。
-import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
-import type { Provider } from '../src/core/ai'
-import type { Calls, Events } from '../src/core/api'
-import { explainLine, freeText, translateAi, translateFree, type Lesson, type Meta } from '../src/core/lesson'
-import { good, hitOf, langOf, parseLyrics, rawToLyrics, searchLyrics, type Lyrics, type LyricFrom, type Raw } from '../src/core/lyrics'
-import type { Json } from '../src/core/sources'
-import type { Lang } from '../src/core/words'
+// 歌词、译文和讲解的保存与获取。电脑和手机共用，读文件的部分由各自提供。
+import type { Provider } from '../core/ai'
+import type { Calls, Events } from '../core/api'
+import { explainLine, freeText, translateAi, translateFree, type Lesson, type Meta } from '../core/lesson'
+import { good, hitOf, langOf, parseLyrics, rawToLyrics, searchLyrics, type Lyrics, type LyricFrom, type Raw } from '../core/lyrics'
+import type { Json } from '../core/sources'
+import type { Lang } from '../core/words'
 import type { Db } from './db'
-import { decodeText, tagLyrics } from './files'
+import { decodeText } from './files'
 
 interface Deps {
   db: Db
@@ -17,17 +14,21 @@ interface Deps {
   fetch: typeof fetch
   emit: <K extends keyof Events>(event: K, data: Events[K]) => void
   provider: (id: string) => Promise<{ p: Provider; key: string }>
-  pick: () => Promise<string | null>
+  /** 让用户选一个歌词文件。 */
+  pick: () => Promise<{ name: string; data: Uint8Array } | null>
+  /** 一首歌的每个文件：旁边同名的 .lrc，和写在文件里的歌词。 */
+  texts: (id: string) => AsyncIterable<{ side?: Uint8Array; tag: string }>
+  sha1: (text: string) => string
 }
 type Part = 'lesson' | 'lyricHits' | 'useHit' | 'pickLyrics' | 'saveLesson' | 'translate' | 'saveVersion' | 'dropVersion' | 'explain' | 'meaning'
 
-const sigOf = (l: Lyrics) => createHash('sha1').update(l.lines.map((x) => x.text).join('\n')).digest('hex')
 export function fromText(text: string, from: LyricFrom, note: string): Lyrics | null {
   const { lines, zh } = parseLyrics(text)
   return lines.length ? { from, note, lines, offset: 0, ...langOf(lines), ...(zh && { zh }) } : null
 }
 
-export function makeLessons({ db, json, fetch, emit, provider, pick }: Deps): Pick<Calls, Part> {
+export function makeLessons({ db, json, fetch, emit, provider, pick, texts, sha1 }: Deps): Pick<Calls, Part> {
+  const sigOf = (l: Lyrics) => sha1(l.lines.map((x) => x.text).join('\n'))
   const raws = new Map<number, Raw>() // 刚搜到的歌词，用户挑中后直接用
   const going = new Map<string, Promise<Lesson>>()
 
@@ -58,12 +59,10 @@ export function makeLessons({ db, json, fetch, emit, provider, pick }: Deps): Pi
   async function match(m: Meta): Promise<Lyrics | null> {
     // 先看歌曲文件旁边有没有同名的 .lrc，再看文件里有没有写入歌词
     let spare: Lyrics | null = null
-    for (const f of db.bySong(m.id)) {
-      if (!existsSync(f.path)) continue
-      const side = f.path.replace(/\.[^.\\/]+$/, '.lrc')
-      const own = existsSync(side) ? fromText(decodeText(await readFile(side)), 'file', '歌曲旁边的 LRC 文件') : null
+    for await (const f of texts(m.id)) {
+      const own = f.side ? fromText(decodeText(f.side), 'file', '歌曲旁边的 LRC 文件') : null
       if (own) return own
-      const tag = fromText(await tagLyrics(f.path).catch(() => ''), 'tag', '歌曲文件里的歌词')
+      const tag = fromText(f.tag, 'tag', '歌曲文件里的歌词')
       if (tag?.lines[0].t !== null && tag) return tag
       spare ??= tag
     }
@@ -80,7 +79,8 @@ export function makeLessons({ db, json, fetch, emit, provider, pick }: Deps): Pi
       // 播放和学唱页可能同时来要，只查一次
       const run = going.get(m.id) ?? (async () => {
         const found = await match(m)
-        return found ? put(m.id, found) : { lyrics: null, fixes: {}, now: 0, versions: [], notes: {} }
+        const own = read(m.id) // 找的时候，用户可能已经自己导入了，以那份为准
+        return own ?? (found ? put(m.id, found) : { lyrics: null, fixes: {}, now: 0, versions: [], notes: {} })
       })()
       going.set(m.id, run)
       return run.finally(() => going.delete(m.id))
@@ -97,9 +97,9 @@ export function makeLessons({ db, json, fetch, emit, provider, pick }: Deps): Pi
       return put(id, lyrics)
     },
     async pickLyrics(id) {
-      const path = await pick()
-      if (!path) return null
-      const lyrics = fromText(decodeText(await readFile(path)), 'file', path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1))
+      const file = await pick()
+      if (!file) return null
+      const lyrics = fromText(decodeText(file.data), 'file', file.name)
       if (!lyrics) throw new Error('这个文件里没有找到歌词。')
       return put(id, lyrics)
     },

@@ -12,24 +12,28 @@
 
 !ifndef BUILD_UNINSTALLER
   !define MUI_FINISHPAGE_TITLE "${PRODUCT_NAME} 装好了"
-  !define MUI_FINISHPAGE_TEXT "可以从开始菜单打开，或双击桌面图标。$\r$\n$\r$\n以后要卸载，在 Windows 设置的“应用”里找 ${PRODUCT_NAME}，音乐库和收藏会留着。"
+  !define MUI_FINISHPAGE_TEXT "可以从开始菜单打开$orLink。$\r$\n$\r$\n以后要卸载，在 Windows 设置的“应用”里找 ${PRODUCT_NAME}，音乐库和收藏会留着。"
 !else
   !define MUI_WELCOMEPAGE_TITLE "卸载 ${PRODUCT_NAME}"
   !define MUI_WELCOMEPAGE_TEXT "点“下一步”会移除程序和快捷方式。$\r$\n$\r$\n音乐库、收藏、译文、生词本和设置会留在电脑上，以后重新安装还能接着用。"
   !define MUI_FINISHPAGE_TITLE "${PRODUCT_NAME} 已经卸载"
-  !define MUI_FINISHPAGE_TEXT "音乐库和设置还留着。$\r$\n$\r$\n如果想全部删掉，再删除这个文件夹：$\r$\n$APPDATA\AI教唱"
+  !define MUI_FINISHPAGE_TEXT "音乐库和设置还留着。$\r$\n$\r$\n如果想全部删掉，再删除这个文件夹：$\r$\n$dataDir"
 !endif
 
 !ifndef BUILD_UNINSTALLER
   Var oldDir      ; 已经装好的位置，没装过就是空
   Var oldVersion
+  Var oldName     ; 已经装好的那一版叫什么。0.5.0 和更早叫“AI教唱”，程序和快捷方式都用这个名字
   Var wantLink    ; 1 = 要桌面快捷方式
+  Var orLink      ; 装完那一页的话：有桌面图标时才提桌面图标
   Var uiOver
   Var uiMove
   Var uiPath
   Var uiBrowse
   Var uiSpace
   Var uiLink
+!else
+  Var dataDir     ; 音乐库所在的文件夹
 !endif
 
 !macro customHeader
@@ -62,13 +66,17 @@
 !macro customInit
   ReadRegStr $oldDir HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
   ReadRegStr $oldVersion HKCU "${UNINSTALL_REGISTRY_KEY}" DisplayVersion
-  ${IfNot} ${FileExists} "$oldDir\${APP_EXECUTABLE_FILENAME}"
+  ReadRegStr $oldName HKCU "${INSTALL_REGISTRY_KEY}" ShortcutName
+  ${If} $oldName == ""
+    StrCpy $oldName "${SHORTCUT_NAME}"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$oldDir\$oldName.exe"
     StrCpy $oldDir "" ; 文件夹被手动删掉了，当作没装过
   ${EndIf}
   ; 重新安装时照旧：以前删掉了桌面图标，就不再塞一个回去
   StrCpy $wantLink 1
   ${If} $oldDir != ""
-  ${AndIfNot} ${FileExists} "$DESKTOP\${SHORTCUT_NAME}.lnk"
+  ${AndIfNot} ${FileExists} "$DESKTOP\$oldName.lnk"
     StrCpy $wantLink 0
   ${EndIf}
   ${If} ${isNoDesktopShortcut}
@@ -77,17 +85,25 @@
   Call defaultDir
 !macroend
 
+!macro customUnInit
+  StrCpy $dataDir "$APPDATA\${PRODUCT_NAME}"
+  ${IfNot} ${FileExists} "$dataDir\library.db"
+  ${AndIf} ${FileExists} "$APPDATA\AI教唱\library.db"
+    StrCpy $dataDir "$APPDATA\AI教唱" ; 改名以前就装了的，数据一直在这里
+  ${EndIf}
+!macroend
+
 ; 软件还开着就先关掉。默认做法是直接结束进程；这里先正常关闭，4 秒还没退出才强制结束。
 ; 已经退出、只是 Windows 还没收走的进程不算（HasExited）
 !define PS_FIND `$$d = $$env:AIJC_DIR + '\'; $$p = @(Get-Process | Where-Object { $$_.Path -and $$_.Path.StartsWith($$d, 'OrdinalIgnoreCase') -and !$$_.HasExited });`
-!macro closeIn DIR
-  ${If} ${FileExists} "${DIR}\${APP_EXECUTABLE_FILENAME}"
+!macro closeIn DIR NAME
+  ${If} ${FileExists} "${DIR}\${NAME}.exe"
     System::Call 'kernel32::SetEnvironmentVariable(t "AIJC_DIR", t "${DIR}")'
     nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "${PS_FIND} if ($$p.Count) { exit 9 }; exit 0"`
     Pop $R0
     ${If} $R0 == 9
       ${IfNot} ${Silent}
-        ${If} ${Cmd} `MessageBox MB_OKCANCEL|MB_ICONINFORMATION "${PRODUCT_NAME} 正开着。点“确定”会先关掉它再继续，数据不会丢。" IDCANCEL`
+        ${If} ${Cmd} `MessageBox MB_OKCANCEL|MB_ICONINFORMATION "${NAME} 正开着。点“确定”会先关掉它再继续，数据不会丢。" IDCANCEL`
           Quit
         ${EndIf}
       ${EndIf}
@@ -99,7 +115,7 @@
         ${Break} ; 关好了；或者 PowerShell 用不了，那就直接往下装，文件占用时后面还会再试
       ${EndIf}
       ${If} ${Silent}
-      ${OrIf} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${PRODUCT_NAME} 还没有完全关闭。请等几秒再点“重试”。" IDCANCEL`
+      ${OrIf} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${NAME} 还没有完全关闭。请等几秒再点“重试”。" IDCANCEL`
         SetErrorLevel 2
         Quit
       ${EndIf}
@@ -111,11 +127,11 @@
   ${If} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
     StrCpy $PowerShellPath "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
   ${EndIf}
-  !insertmacro closeIn "$INSTDIR"
+  !insertmacro closeIn "$INSTDIR" "${PRODUCT_FILENAME}"
   !ifndef BUILD_UNINSTALLER
     ${If} $oldDir != ""
-    ${AndIf} $oldDir != $INSTDIR
-      !insertmacro closeIn "$oldDir"
+    ${AndIf} "$oldDir\$oldName" != "$INSTDIR\${PRODUCT_FILENAME}"
+      !insertmacro closeIn "$oldDir" "$oldName"
     ${EndIf}
   !endif
 !macroend
@@ -142,6 +158,7 @@
   Function lookInto
     StrCpy $R1 0
     ${If} ${FileExists} "$R0\${APP_EXECUTABLE_FILENAME}"
+    ${OrIf} ${FileExists} "$R0\$oldName.exe"
       StrCpy $R1 1
       Return
     ${EndIf}
@@ -200,16 +217,55 @@
     Call showSpace
   FunctionEnd
 
+  ; 打开系统的文件夹窗口，从“此电脑”开始，所有磁盘一眼就能看到。选中的放 $R0，取消就是空的。
+  ; NSIS 自带的是老式树形窗口，一打开停在 C 盘深处，要翻很久才找得到别的盘
+  Function pickFolder
+    StrCpy $R0 ""
+    System::Call 'ole32::CoCreateInstance(g "{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}", p 0, i 1, g "{D57C7288-D4AD-4768-BE02-9D969532D960}", *p .R1) i.R2' ; IFileOpenDialog
+    ${If} $R2 <> 0
+      nsDialogs::SelectFolderDialog "选择安装位置" ""
+      Pop $R0
+      ${If} $R0 == error
+        StrCpy $R0 ""
+      ${EndIf}
+      Return
+    ${EndIf}
+    System::Call '$R1->9(i 0x868) i' ; SetOptions：只选文件夹，而且要是真实存在的
+    System::Call '$R1->17(w "选择安装位置") i' ; SetTitle
+    System::Call 'shell32::SHCreateItemFromParsingName(w "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", p 0, g "{43826D1E-E718-42EE-BC55-A1E261C37BFE}", *p .R3) i.R2' ; 此电脑
+    ${If} $R2 = 0
+      System::Call '$R1->12(p R3) i' ; SetFolder
+      System::Call '$R3->2() i' ; Release，下同
+    ${EndIf}
+    System::Call '$R1->3(p $HWNDPARENT) i.R2' ; Show
+    ${If} $R2 = 0
+      System::Call '$R1->20(*p .R3) i.R2' ; GetResult
+      ${If} $R2 = 0
+        System::Call '$R3->5(i 0x80058000, *p .R4) i.R2' ; GetDisplayName：完整路径
+        ${If} $R2 = 0
+          System::Call 'kernel32::lstrcpynW(w .R0, p R4, i ${NSIS_MAX_STRLEN})'
+          System::Call 'ole32::CoTaskMemFree(p R4)'
+        ${EndIf}
+        System::Call '$R3->2() i'
+      ${EndIf}
+    ${EndIf}
+    System::Call '$R1->2() i'
+  FunctionEnd
+
   Function onBrowse
     Pop $R9
-    ${NSD_GetText} $uiPath $R0
-    ${GetParent} $R0 $R1
-    nsDialogs::SelectFolderDialog "选择安装位置" "$R1"
-    Pop $R0
-    ${If} $R0 != error
-      Call tidyPath
-      ${NSD_SetText} $uiPath $R0
+    Call pickFolder
+    ${If} $R0 == ""
+      Return
     ${EndIf}
+    Call tidyPath
+    ${If} $oldDir != ""
+    ${AndIf} $R0 != $oldDir
+      ${NSD_Uncheck} $uiOver ; 选了新位置，就是要换个位置安装
+      ${NSD_Check} $uiMove
+      EnableWindow $uiPath 1
+    ${EndIf}
+    ${NSD_SetText} $uiPath $R0
   FunctionEnd
 
   Function onMode
@@ -218,10 +274,8 @@
     ${If} $R0 == ${BST_CHECKED}
       ${NSD_SetText} $uiPath $oldDir
       EnableWindow $uiPath 0
-      EnableWindow $uiBrowse 0
     ${Else}
       EnableWindow $uiPath 1
-      EnableWindow $uiBrowse 1
     ${EndIf}
   FunctionEnd
 
@@ -231,7 +285,7 @@
     ${EndIf}
     Call defaultDir
     ${If} $oldDir != ""
-      !insertmacro MUI_HEADER_TEXT "已经装过 ${PRODUCT_NAME}" "可以直接覆盖，也可以换个位置安装。"
+      !insertmacro MUI_HEADER_TEXT "已经装过 $oldName" "可以直接覆盖，也可以换个位置安装。"
     ${Else}
       !insertmacro MUI_HEADER_TEXT "安装 ${PRODUCT_NAME}" "选好位置，点“安装”就开始。"
     ${EndIf}
@@ -249,6 +303,9 @@
         StrCpy $R2 "检测到已经安装了同样的版本 $oldVersion。"
       ${Else}
         StrCpy $R2 "检测到已经安装了 $oldVersion，这次会更新到 ${VERSION}。"
+      ${EndIf}
+      ${If} $oldName != "${SHORTCUT_NAME}"
+        StrCpy $R2 "检测到已经安装了 $oldName $oldVersion。软件改名了，这次会换成 ${PRODUCT_NAME} ${VERSION}。"
       ${EndIf}
       ${NSD_CreateLabel} 0 0 100% 10u "$R2"
       Pop $R0
@@ -289,8 +346,7 @@
     ${Else}
       ${If} $INSTDIR == $oldDir
         ${NSD_Check} $uiOver
-        EnableWindow $uiPath 0
-        EnableWindow $uiBrowse 0
+        EnableWindow $uiPath 0 ; “浏览”留着能点：选了别的位置会自动切到“换个位置安装”
       ${Else}
         ${NSD_Check} $uiMove
       ${EndIf}
@@ -347,10 +403,17 @@
 
 ; 桌面快捷方式由上面的勾选决定，不用 electron-builder 自带的那一套
 !macro customInstall
+  ${If} $oldName != "${SHORTCUT_NAME}"
+    ; 改名以前的图标：给它改名而不是删掉重建，在桌面上的位置才不会变
+    Rename "$DESKTOP\$oldName.lnk" "$DESKTOP\${SHORTCUT_NAME}.lnk"
+    Delete "$DESKTOP\$oldName.lnk"
+    ClearErrors
+  ${EndIf}
   ${If} $wantLink == 1
     CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
     ClearErrors
     WinShell::SetLnkAUMI "$DESKTOP\${SHORTCUT_NAME}.lnk" "${APP_ID}"
+    StrCpy $orLink "，或双击桌面图标"
   ${Else}
     Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
   ${EndIf}

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
-import { native, useTrack } from './catalog'
+import { native, phone as onPhone, useTrack } from './catalog'
 import { bgById } from './data/themes'
 import { Discover, Library, ProgressPage, VocabPage } from './pages/Browse'
 import { Learn } from './pages/Learn'
@@ -61,7 +61,7 @@ function DropZone() {
 }
 
 export function App() {
-  const { theme, bg: chosen, appearance, rotate, phone, mini, desk, themeOpen, toast, readSize, lyricSize, zhSize } = useApp()
+  const { theme, bg: chosen, appearance, rotate, phone, mini, desk, themeOpen, toast, modal, readSize, lyricSize, zhSize } = useApp()
   const page = useRoute((s) => s.page)
   const track = useTrack(usePlayer((s) => s.trackId))
   const systemDark = useDarkSystem()
@@ -79,7 +79,8 @@ export function App() {
     return () => clearTimeout(done)
   }, [theme, tone, bg, track, page])
 
-  useEffect(() => native?.tone(tone), [tone])
+  const scanning = modal?.type === 'scan' // 相机画面上盖着黑色，状态栏的字要用白的
+  useEffect(() => native?.tone(scanning ? 'dark' : tone), [tone, scanning])
   useLayoutEffect(() => {
     const ratio = { '--rd': readSize / lyricSize, '--zr': zhSize / lyricSize, '--ko': lyricSize / SIZES.lyricSize, '--kr': readSize / SIZES.readSize }
     for (const [k, v] of Object.entries(ratio)) document.documentElement.style.setProperty(k, v.toFixed(4))
@@ -127,7 +128,7 @@ export function App() {
       {desk && !phone && !native && <DeskLyric />}
       {themeOpen && <ThemePanel />}
       <Modals />
-      {native && <DropZone />}
+      {native && !onPhone && <DropZone />}
       {toast && <div className="toast" role="status" key={toast.id}>{toast.text}</div>}
     </>
   )

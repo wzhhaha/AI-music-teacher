@@ -5,6 +5,9 @@ import { SOURCE_NAME, TRACKS, type Lang, type Line, type Track } from './data/so
 
 /** 电脑版主程序提供的功能；在浏览器里看样稿时没有。 */
 export const native = window.native
+export const phone = native?.phone
+/** 提示文字里怎么称呼用户手上的机器。 */
+export const HERE = phone ? '这部手机' : '这台电脑'
 
 export interface Look {
   colors: Track['colors']
@@ -71,7 +74,10 @@ export const byline = (t: Track) => [t.zh, t.artist].filter(Boolean).join(' · '
 export const sourceName = (t: Track) => (!t.real && native ? '示例歌曲' : SOURCE_NAME[t.source])
 
 /* ---------- 封面 ---------- */
-export const coverUrl = (id: string, small = false) => `media://cover/${encodeURIComponent(id)}?v=${useCatalog.getState().art[id] ?? 0}${small ? '&s=1' : ''}`
+export const coverUrl = (id: string, small = false) => {
+  const v = useCatalog.getState().art[id] ?? 0
+  return phone ? `${phone.cover(id, small)}&v=${v}` : `media://cover/${encodeURIComponent(id)}?v=${v}${small ? '&s=1' : ''}`
+}
 
 function toOklch(r: number, g: number, b: number) {
   const lin = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)

@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import { byline, has, native, trackById, useCatalog } from '../catalog'
+import { has, native, phone, trackById, useCatalog } from '../catalog'
 import { brief } from '../core/dict'
-import { HARD, LANG_NAME, LANG_TAG, READING_NAME, TRACKS, type Lang } from '../data/songs'
+import { HARD, LANG_NAME, LANG_TAG, TRACKS, type Lang } from '../data/songs'
 import { lookup, openLesson } from '../lesson'
 import { go, inLibrary, player, useApp, usePlayer, useRoute, type Slip } from '../store'
 import { speak, textOfLine } from '../speech'
-import { Btn, Heart, MoreMenu, Seg, TrackRow } from '../ui/bits'
+import { Btn, HearSound, Heart, MoreMenu, Seg, TrackRow } from '../ui/bits'
 import { Cover } from '../ui/Cover'
+import { PhoneImport } from '../ui/Dialogs'
 import { Icon } from '../ui/Icon'
+import { CarryAll } from '../ui/Sync'
 import { Online } from './Discover'
 import { Reading } from './Learn'
 
@@ -114,10 +116,10 @@ export function Library() {
       }[tab]
   const list = ids.map(trackById)
   const EMPTY: Record<Tab | 'folder', [string, string]> = {
-    all: ['音乐库还是空的', '导入电脑里的歌，或者在网上搜一首，点爱心或下载，就会出现在这里。'],
+    all: ['音乐库还是空的', phone ? '扫描手机里的歌，或者在网上搜一首，点爱心或下载，就会出现在这里。' : '导入电脑里的歌，或者在网上搜一首，点爱心或下载，就会出现在这里。'],
     liked: ['还没有喜欢的歌', '听到喜欢的歌，点一下爱心，就会出现在这里。'],
     down: ['还没有下载过歌', '搜索结果里有下载按钮的歌，都是作者允许下载的。'],
-    local: ['还没有导入过歌', '把音乐文件拖进窗口就能导入，也可以在设置里添加自动扫描的文件夹。'],
+    local: ['还没有导入过歌', phone ? '可以扫描整个手机，也可以只选几首或一个文件夹。' : '把音乐文件拖进窗口就能导入，也可以在设置里添加自动扫描的文件夹。'],
     folder: ['这里还是空的', '在任意一首歌上点文件夹图标，就能收藏进来。'],
   }
   const [emptyTitle, emptyText] = EMPTY[folder ? 'folder' : tab]
@@ -145,6 +147,7 @@ export function Library() {
             )}
             <div className="row">
               <Btn icon="play" fill kind="main" disabled={!list.length} onClick={() => void player.play(ids[0], 0, ids)}>播放</Btn>
+              <CarryAll ids={ids} />
               <Btn icon="pencil" onClick={() => setEditing(!editing)}>改名</Btn>
               <Btn icon="trash" onClick={() => set({ modal: { type: 'delete', folder: folder.id } })}>删除</Btn>
             </div>
@@ -183,7 +186,7 @@ export function Library() {
           </ul>
           <div className="row spread">
             <Seg label="音乐库分类" value={tab} onChange={(v) => go(v === 'all' ? 'library' : 'library/' + v)} options={[['all', '全部'], ['liked', '喜欢'], ['down', '已下载'], ['local', '本地导入']]} />
-            {ids.length > 0 && <Btn icon="play" fill onClick={() => void player.play(ids[0], 0, ids)}>播放全部 {ids.length} 首</Btn>}
+            {ids.length > 0 && <div className="row">{tab === 'liked' && <CarryAll ids={ids} />}<Btn icon="play" fill onClick={() => void player.play(ids[0], 0, ids)}>播放全部 {ids.length} 首</Btn></div>}
           </div>
         </>
       )}
@@ -194,7 +197,7 @@ export function Library() {
               key={t.id}
               id={t.id}
               list={ids}
-              extra={folder ? <Btn icon="x" label="移出收藏夹" onClick={() => useApp.getState().toggleIn(folder.id, t.id)} /> : t.real && <MoreMenu song={t.real} />}
+              extra={folder ? <Btn icon="x" label="移出收藏夹" onClick={() => useApp.getState().toggleIn(folder.id, t.id)} /> : !phone && t.real && <MoreMenu song={t.real} />}
             />
           ))}
         </ul>
@@ -203,7 +206,9 @@ export function Library() {
           <Icon n={tab === 'liked' ? 'heart' : 'folder'} />
           <h2>{emptyTitle}</h2>
           <p>{emptyText}</p>
-          {tab === 'local' ? (
+          {phone && (tab === 'local' || tab === 'all') && !folder ? (
+            <PhoneImport />
+          ) : tab === 'local' ? (
             <Btn icon="upload" kind="main" onClick={() => set({ modal: { type: 'import' } })}>导入音乐</Btn>
           ) : (
             <Btn icon="compass" kind="main" onClick={() => go('discover')}>去发现</Btn>
@@ -267,7 +272,7 @@ export function VocabPage() {
               <b lang={LANG_TAG[v.lang]}>{v.t}</b>
               <span className="wl-r"><Reading text={v.r} lang={v.lang} /></span>
               <span className="wl-m">{v.m || '还没有意思'}</span>
-              <button type="button" className="link" onClick={() => (void player.load(v.trackId), go('learn'))}>《{trackById(v.trackId).title}》</button>
+              {has(v.trackId) ? <button type="button" className="link" onClick={() => (void player.load(v.trackId), go('learn'))}>《{trackById(v.trackId).title}》</button> : <small>歌已经移除</small>}
               <span className={'tag lv' + v.level}>{LEVEL[v.level]}</span>
               <Btn icon="trash" label="移出生词本" onClick={() => useApp.getState().saveWord(v)} />
             </li>
@@ -315,7 +320,7 @@ export function ProgressPage() {
           <ul className="often">
             {slips.map(([h, { n, id, text }]) => (
               <li key={h} className="panel">
-                <b>{HARD[h].s}</b><code>{HARD[h].ipa}</code>
+                <b>{HARD[h].s}</b><code>{HARD[h].ipa}</code><HearSound h={h} />
                 <p>{HARD[h].tip}</p>
                 <footer>
                   <small>错过 {n} 次</small>

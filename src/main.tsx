@@ -13,6 +13,7 @@ import './styles/mobile.css'
 import './store'
 import './shell'
 import { App } from './App'
+import { Oops } from './ui/Oops'
 
-if (window.native) document.documentElement.classList.add('native')
-createRoot(document.getElementById('root')!).render(<App />)
+if (window.native) document.documentElement.classList.add(window.native.phone ? 'phone' : 'native')
+createRoot(document.getElementById('root')!).render(<Oops><App /></Oops>)

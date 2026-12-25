@@ -13,6 +13,7 @@
   --line: rgb(200 170 110 / 0.28); --hover: rgb(224 139 255 / 0.12);
   --metal: linear-gradient(150deg, #f0dfb4, #c8aa6e 22%, #785a28 58%, #c8aa6e);
   --title: linear-gradient(180deg, #fff6dc, #d9bd80);
+  --pop: rgb(14 9 23 / 0.96); --pop-shadow: var(--shadow); --pop-r: 0px;
   --shadow: 0 24px 70px rgb(0 0 0 / 0.7); --ok: #7fdcae; --bad: #ff8a8a; --unsure: #ffc76b;
 }
 [data-theme='lol'][data-tone='light'] {
@@ -22,6 +23,7 @@
   --metal: linear-gradient(120deg, #ff86d3, #9d86ff 36%, #55cfff 68%, #ff9ae0);
   --title: linear-gradient(95deg, #7a28c8, #c22d96 60%, #2b86c9);
   --shadow: 0 24px 70px rgb(80 30 140 / 0.32);
+  --pop: rgb(252 248 255 / 0.96); --pop-shadow: var(--shadow); --pop-r: 0px;
 }
 [data-theme='lol'] .scrim { background:
   linear-gradient(0deg, rgb(var(--tint) / calc(0.86 * var(--dim))), transparent 26%),
@@ -32,8 +34,8 @@
 [data-theme='lol'] .panel { position: relative; clip-path: var(--clip); backdrop-filter: blur(16px); }
 [data-theme='lol'] .pop.panel { position: fixed; }
 [data-theme='lol'] .panel::after { content: ''; position: absolute; inset: 0; background: var(--metal); clip-path: var(--ring); pointer-events: none; opacity: 0.85; }
-[data-theme='lol'] :is(.pop, .dialog, .drawer, .mini) { --panel: rgb(14 9 23 / 0.96); }
-[data-theme='lol'][data-tone='light'] :is(.pop, .dialog, .drawer, .mini) { --panel: rgb(252 248 255 / 0.96); }
+[data-theme='lol'] :is(.pop, .dialog, .drawer, .mini) { --panel: var(--pop); }
+@supports (appearance: base-select) { [data-theme='lol'] select.input::picker(select) { border-image: var(--metal) 1; } }
 [data-theme='lol'] .drawer { clip-path: none; }
 [data-theme='lol'] .drawer::after { clip-path: none; inset: 0 auto 0 0; width: 1.5px; }
 [data-theme='lol'] .side { padding: 18px 0 12px; border-right: 1px solid var(--line); background: linear-gradient(90deg, rgb(var(--tint) / 0.6), rgb(var(--tint) / 0.24)); }
@@ -57,7 +59,7 @@
 [data-theme='lol'] .play { width: 54px; height: 54px; }
 [data-theme='lol'] .rec-btn { width: 104px; height: 104px; }
 [data-theme='lol'] .slider::-webkit-slider-thumb { border-radius: 0; rotate: 45deg; width: 11px; height: 11px; margin-top: -3.5px; background: var(--accent-2); box-shadow: 0 0 10px var(--accent); }
-[data-theme='lol'] :is(.track-ov, .cover-btn, .folder-art, .tag, .hints li, .seg, .pip, .bg-wall button, .toast, .dots li) { border-radius: 0; }
+[data-theme='lol'] :is(.track-ov, .cover-btn, .folder-art, .tag, .hints li, .hear, .seg, .pip, .bg-wall button, .toast, .dots li) { border-radius: 0; }
 [data-theme='lol'] .tag { border: 1px solid var(--line); background: none; }
 [data-theme='lol'] :is(.cover-btn, .bar-cover, .resume-main > .cover, .song-head > .cover, .mini > .cover, .collage) { outline: 1px solid var(--accent-2); outline-offset: 3px; }
 [data-theme='lol'] .covers { gap: 26px 24px; padding: 4px; }

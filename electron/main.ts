@@ -1,31 +1,38 @@
+// 主程序：窗口、文件和系统功能。查歌、歌词、AI 这些和手机共用的部分在 src/host。
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, shell, type IpcMainInvokeEvent } from 'electron'
-import { randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { ask, listModels, VENDORS, type Kind, type Provider } from '../src/core/ai'
 import { CALLS, type Calls, type DeskDo, type DeskLine, type Events, type ShellState } from '../src/core/api'
-import { findSong, siteOf } from '../src/core/find'
 import { PACKS } from '../src/core/packs'
-import { score, tokens, type Found } from '../src/core/song'
-import { makeSources, type Json } from '../src/core/sources'
+import { lockedBy, nameOf } from '../src/host/files'
+import { makeLessons } from '../src/host/lessons'
+import { makeLibrary } from '../src/host/library'
+import { makeOnline, plain } from '../src/host/online'
+import { makeSpeech } from '../src/host/speech'
+import { makeRecords } from '../src/host/sync'
 import { openDb } from './db'
-import { lockedBy } from './files'
-import { makeLessons } from './lessons'
-import { makeSpeech } from './speech'
-import { makeLibrary } from './library'
+import { makeDisk } from './disk'
+import { lyricsIn } from './files'
 import { makeCovers, serve } from './media'
 import { makeFollower } from './nowplaying'
 import { makePacks } from './packs'
-import { makeShell } from './shell'
+import { makeShell, seen } from './shell'
+import { makeSync } from './sync'
+import { makeVoice } from './voice'
 
-const NAME = 'AI教唱'
-const APP_ID = 'ai-jiaochang'
+const NAME = 'AI-SING'
+const OLD_NAME = 'AI教唱' // 0.5.0 和更早的名字
+const APP_ID = 'ai-jiaochang' // Windows 靠它认出是同一个软件，改名也不能动
 app.setName(NAME)
 app.setAppUserModelId(APP_ID)
-// 测试时换一个数据文件夹，不碰用户的真实数据
-const testing = process.env.AIJC_TEST_DATA
-app.setPath('userData', testing ? resolve(testing) : join(app.getPath('appData'), NAME))
+/** 改名以前就有的文件夹接着用，里面的歌和记录才不会丢。has 是文件夹里一定有的文件。 */
+const folder = (root: string, has = '') => join(root, [NAME, OLD_NAME].find((n) => existsSync(join(root, n, has))) ?? NAME)
+// 测试时换一个数据文件夹，不碰用户的真实数据。TEST_HOME 代替系统的“应用数据”文件夹，用来测试改名后还认不认得旧数据
+const home = process.env.AIJC_TEST_HOME
+const testing = process.env.AIJC_TEST_DATA ?? (home && folder(home, 'library.db'))
+app.setPath('userData', testing ? resolve(testing) : folder(app.getPath('appData'), 'library.db'))
 if (testing) app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 // 窗口准备好之前是隐藏的，Chromium 会把隐藏窗口的进程设成最低优先级，电脑一忙就要等十几秒才打开
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
@@ -41,24 +48,15 @@ async function main() {
   const db = openDb(join(data, 'library.db'))
   const covers = makeCovers(join(data, 'covers'))
   let win: BrowserWindow | null = null
-  const emit = <K extends keyof Events>(event: K, payload: Events[K]) => win && !win.isDestroyed() && win.webContents.send('event', event, payload)
+  const emit = <K extends keyof Events>(event: K, payload: Events[K]) => {
+    if (win && !win.isDestroyed()) win.webContents.send('event', event, payload)
+    if (event === 'songs' || event === 'gone') sync.bump() // 能传到手机的歌变了
+  }
 
   const fetcher = ((url: string, init?: RequestInit) => net.fetch(url, init as never)) as typeof fetch
-  const json: Json = async (url) => {
-    for (let round = 0; ; round++) {
-      try {
-        const r = await net.fetch(url, { signal: AbortSignal.timeout(15000) })
-        if (r.ok) return JSON.parse(await r.text())
-        if (r.status < 500 || round) throw new Error(`HTTP ${r.status}`)
-      } catch (e) {
-        if (round) throw e // 网络偶尔会断一下，重试一次
-      }
-    }
-  }
-  const sources = makeSources(json)
-  const lib = makeLibrary({ db, fetch: fetcher, emit, saveCover: covers.save, trash: (p) => shell.trashItem(p) })
+  const lib = makeLibrary({ db, disk: makeDisk(fetcher, (p) => shell.trashItem(p)), emit, saveCover: covers.save })
 
-  const downloadDir = () => db.get('downloadDir', join(testing ? data : app.getPath('music'), NAME))
+  const downloadDir = () => db.get('downloadDir', folder(testing ? data : app.getPath('music')))
   const paths = () => ({ download: downloadDir(), dirs: lib.dirs() })
 
   const follower = makeFollower({
@@ -68,57 +66,17 @@ async function main() {
     down: () => emit('failed', { id: 'follow', why: '读不到 Windows 的“正在播放”，跟随播放已关闭。' }),
   })
 
-  /* ---------- AI 接口 ---------- */
-  const seal = (key: string) => safeStorage.encryptStringAsync(key)
-  async function unseal(id: string) {
-    const secret = db.secret(id)
-    if (!secret) throw new Error('请先在设置里添加这个 AI 接口。')
-    return (await safeStorage.decryptStringAsync(Buffer.from(secret))).result
-  }
-  type Draft = Parameters<Calls['saveProvider']>[0]
-  function clean(p: Draft, anyModel = false) {
-    if (!(p.kind in VENDORS)) throw new Error('不认识的 AI 厂家。')
-    const v = VENDORS[p.kind as Kind]
-    const base = (p.base.trim() || v.base).replace(/\/+$/, '')
-    let u: URL
-    try {
-      u = new URL(base)
-    } catch {
-      throw new Error('接口地址不完整，要以 https:// 开头。')
-    }
-    const local = ['localhost', '127.0.0.1'].includes(u.hostname)
-    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('接口地址要以 https:// 开头，否则 Key 可能被别人看到。')
-    const model = p.model.trim() || v.model
-    if (!model && !anyModel) throw new Error('请填写模型名。')
-    return { kind: p.kind, name: p.name.trim().slice(0, 24) || v.name, model, base }
-  }
-  const keyOf = async (p: Draft) => {
-    if (p.key?.trim()) return p.key.trim()
-    if (!p.id) throw new Error('请填写 Key。')
-    // 换了地址就要重新填 Key，避免旧 Key 被发到别的网站
-    const old = db.providers().find((x) => x.id === p.id)
-    if (old && old.base !== clean(p, true).base) throw new Error('接口地址变了，请重新填写 Key。')
-    return unseal(p.id)
-  }
-  /** 只在明确“页面不存在”时返回 false。 */
-  async function pageExists(url: string) {
-    // 这两个音源能直接查，顺便确认真有授权
-    if (['Internet Archive', 'Audius'].includes(siteOf(url)?.name ?? '')) return (await sources.fromUrl(url)).length > 0
-    const r = await net.fetch(url, { signal: AbortSignal.timeout(9000) })
-    void r.body?.cancel()
-    return r.status !== 404 && r.status !== 410
-  }
-
-  const need = (id: string): Found => {
-    const s = lib.get(id)
-    if (!s) throw new Error('找不到这首歌，请重新搜索。')
-    return s
-  }
-  const provider = async (id: string) => {
-    const p = db.providers().find((x) => x.id === id)
-    if (!p) throw new Error('请先在设置里添加并选好 AI 接口。')
-    return { p, key: await unseal(id) }
-  }
+  const { json, sources, provider, calls: online } = makeOnline({
+    db, lib, fetch: fetcher, emit,
+    seal: (key) => safeStorage.encryptStringAsync(key),
+    unseal: async (secret) => (await safeStorage.decryptStringAsync(Buffer.from(secret as Uint8Array))).result,
+  })
+  const sync = makeSync({
+    db, lib, emit, dir: downloadDir, records: makeRecords({ db, lib, emit }),
+    seal: async (text) => (await safeStorage.encryptStringAsync(text)).toString('base64'),
+    unseal: async (secret) => (await safeStorage.decryptStringAsync(Buffer.from(secret, 'base64'))).result,
+    only: testing && process.env.AIJC_SYNC ? { bind: '127.0.0.1', host: process.env.AIJC_SYNC } : undefined,
+  })
   const packs = makePacks({
     dir: join(data, 'models'),
     runtime: app.isPackaged ? join(process.resourcesPath, 'sherpa') : join(__dirname, '../node_modules/sherpa-onnx-win-x64'),
@@ -127,24 +85,56 @@ async function main() {
     emit: (s) => emit('pack', s),
     idle: testing && process.env.AIJC_IDLE ? +process.env.AIJC_IDLE : undefined,
   })
-  const speech = makeSpeech({ dir: join(data, 'speech'), fetch: fetcher, provider, local: packs.hear })
-  serve(join(__dirname, '../dist'), db, lib, covers, speech.file)
+  const sha1 = (text: string) => createHash('sha1').update(text).digest('hex')
+  const spoken = (name: string) => join(data, 'speech', sha1(name))
+  mkdirSync(join(data, 'speech'), { recursive: true })
+  const speech = makeSpeech({
+    fetch: fetcher, provider, local: packs.hear,
+    store: { has: (name) => existsSync(spoken(name)), put: (name, bytes) => writeFile(spoken(name), bytes), url: (name) => `media://speech/${encodeURIComponent(name)}` },
+  })
+  const voice = makeVoice({
+    emit: (p) => emit('voicePack', p),
+    owner: () => String(win?.getNativeWindowHandle().readBigUInt64LE() ?? 0),
+    fake: testing && process.env.AIJC_VOICE ? JSON.parse(process.env.AIJC_VOICE) : undefined,
+  })
+  // 关掉原唱时用的伴奏。每首约 5 MB，只留最近做的 60 首
+  const bands = join(data, 'band')
+  mkdirSync(bands, { recursive: true })
+  const bandName = (id: string) => sha1(id) + '.ogg'
+  const bandUrl = (id: string) => `media://band/${bandName(id)}`
+  async function keepBand(id: string, file: Uint8Array) {
+    if (!db.song(id) || !(file instanceof Uint8Array) || file.length > 1e8) throw new Error('存不下这份伴奏。')
+    await writeFile(join(bands, bandName(id)), file)
+    const all = await Promise.all((await readdir(bands)).map(async (n) => ({ n, at: (await stat(join(bands, n))).mtimeMs })))
+    for (const { n } of all.sort((a, b) => b.at - a.at).slice(60)) await rm(join(bands, n), { force: true })
+    return bandUrl(id)
+  }
+  serve(join(__dirname, '../dist'), db, lib, covers, spoken, (name) => join(bands, name))
   const lessons = makeLessons({
-    db, json, fetch: fetcher, emit, provider,
+    db, json, fetch: fetcher, emit, provider, sha1,
+    async *texts(id) {
+      for (const f of db.bySong(id)) {
+        if (!existsSync(f.path)) continue
+        const side = f.path.replace(/\.[^.\\/]+$/, '.lrc')
+        yield { side: existsSync(side) ? await readFile(side) : undefined, tag: await lyricsIn(f.path).catch(() => '') }
+      }
+    },
     async pick() {
       const r = await dialog.showOpenDialog(win!, { title: '选择歌词文件', filters: [{ name: '歌词', extensions: ['lrc', 'txt'] }], properties: ['openFile'] })
-      return r.canceled ? null : r.filePaths[0]
+      return r.canceled ? null : { name: nameOf(r.filePaths[0]), data: await readFile(r.filePaths[0]) }
     },
   })
-  const same = (s: Found, t: Found) => score(tokens(s.title), t.title, '') > 0
 
+  const phoneOnly = async (): Promise<never> => { throw new Error('这个功能要在手机版里用。') }
   const calls: Calls = {
-    search: async (q, from) => lib.note(await sources.search(q, from)),
-    trending: async () => lib.note(await sources.trending()),
+    ...online,
     keep: async (id) => lib.keep(id),
     download: async (id, tier) => lib.download(id, tier, downloadDir()),
     cancel: async (id) => lib.cancel(id),
-    forget: (id, del) => lib.forget(id, del),
+    async forget(id, del) {
+      await lib.forget(id, del)
+      await rm(join(bands, bandName(id)), { force: true }).catch(() => {})
+    },
     async reveal(id) {
       const f = db.bySong(id).find((x) => existsSync(x.path))
       if (!f) throw new Error('文件已经不在原来的位置了。')
@@ -175,46 +165,10 @@ async function main() {
       if (!r.canceled) (db.set('downloadDir', r.filePaths[0]), emit('paths', paths()))
     },
 
-    async saveProvider(p) {
-      const key = await keyOf(p)
-      const row: Provider = { id: p.id ?? randomUUID(), ...clean(p) }
-      db.putProvider(row, await seal(key))
-      emit('providers', db.providers())
-      return row
-    },
-    async removeProvider(id) {
-      db.delProvider(id)
-      emit('providers', db.providers())
-    },
-    async testProvider(p) {
-      const key = await keyOf(p)
-      const r = await ask({ id: 'test', ...clean(p) }, key, { system: '你是连接测试。', user: '只回复两个字：你好', max: 200 }, fetcher, AbortSignal.timeout(45000))
-      return r.text.trim().slice(0, 40)
-    },
-    async models(p) {
-      const key = await keyOf(p)
-      return listModels({ id: 'list', ...clean(p, true) }, key, fetcher, AbortSignal.timeout(30000))
-    },
-    /** 不花钱的一步：直接到两个可下载的音源里找同名的歌。 */
-    async findDirect(id) {
-      const s = need(id)
-      const lists = await Promise.allSettled((['archive', 'audius'] as const).map((x) => sources.search(s.title, x)))
-      if (lists.every((x) => x.status === 'rejected')) throw new Error('连不上音源网站，请检查网络。')
-      return lib.note(lists.flatMap((x) => (x.status === 'fulfilled' ? x.value : [])).filter((t) => t.id !== s.id && same(s, t)).slice(0, 6))
-    },
-    async findAi(id, provider) {
-      const s = need(id)
-      const p = db.providers().find((x) => x.id === provider)
-      if (!p) throw new Error('请先在设置里选一个联网找歌的接口。')
-      if (!VENDORS[p.kind].search) throw new Error('这个接口不支持联网搜索，请换一个。')
-      const r = await findSong(p, await unseal(p.id), s, fetcher, pageExists, AbortSignal.timeout(240000))
-      // 能直接认出来的网址，换成可以在软件里播放和下载的歌
-      const songs = (await Promise.all(r.hits.filter((h) => h.kind === 'free' || h.kind === 'cover').map((h) => sources.fromUrl(h.url).catch(() => [])))).flat()
-      return { ...r, songs: lib.note(songs.filter((t) => same(s, t)).slice(0, 8)) }
-    },
-
     ...lessons,
-    ...speech.calls,
+    ...speech,
+    ...voice,
+    voiceSettings: () => shell.openExternal('ms-settings:speech'),
 
     async getPack(id, fromFile) {
       if (!fromFile) return packs.get(id).then(() => true)
@@ -226,6 +180,14 @@ async function main() {
     stopPack: async (id) => packs.stop(id),
     dropPack: (id) => packs.drop(id),
     split: (left, right, skip, take) => packs.split(left, right, skip, take),
+    band: (left, right, skip, take) => packs.band(left, right, skip, take),
+    bandOf: async (id) => (existsSync(join(bands, bandName(id))) ? bandUrl(id) : null),
+    keepBand,
+
+    syncInvite: (on) => sync.invite(on),
+    syncDrop: async (id) => sync.drop(id),
+    giveSongs: async (ids) => sync.give(ids),
+    syncPair: phoneOnly, syncNow: phoneOnly, takeSongs: phoneOnly,
 
     async follow(on) {
       on ? follower.start() : follower.stop()
@@ -259,12 +221,11 @@ async function main() {
     try {
       return { ok: await (calls[name as keyof Calls] as (...a: unknown[]) => Promise<unknown>)(...args) }
     } catch (err) {
-      const m = (err as Error).message
-      return { error: /[\u4e00-\u9fff]/.test(m) ? m : /timeout|abort/i.test(m + (err as Error).name) ? '等了太久没有回应，请重试。' : '网络连接失败，请重试。' }
+      return { error: plain(err) }
     }
   })
   ipcMain.on('boot', (e) => {
-    e.returnValue = ours(e) ? { state: db.state(), songs: db.songs().map(lib.view), providers: db.providers(), packs: packs.list(), ...paths() } : null
+    e.returnValue = ours(e) ? { state: db.state(), songs: db.songs().map(lib.view), providers: db.providers(), packs: packs.list(), sync: sync.state(), ...paths() } : null
   })
   ipcMain.on('save', (e, key: string, value: unknown) => {
     if (ours(e) && /^[a-zA-Z]{1,24}$/.test(key) && !['dirs', 'downloadDir', 'window', 'deskAt', 'miniAt'].includes(key)) db.set(key, value)
@@ -274,10 +235,12 @@ async function main() {
   })
 
   Menu.setApplicationMenu(null)
-  const box = db.get<Electron.Rectangle | null>('window', null)
+  const last = db.get<Electron.Rectangle | null>('window', null)
+  const size = { width: last?.width ?? 1320, height: last?.height ?? 860 }
   const web = { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, devTools: !app.isPackaged }
   win = new BrowserWindow({
-    ...(box ?? { width: 1320, height: 860 }),
+    ...(last && seen(last) && { x: last.x, y: last.y }),
+    ...size,
     minWidth: 960,
     minHeight: 640,
     show: false,
@@ -287,11 +250,14 @@ async function main() {
     titleBarOverlay: { color: '#00000000', symbolColor: '#888888', height: 44 },
     webPreferences: { ...web, backgroundThrottling: !testing || !!process.env.AIJC_THROTTLE },
   })
-  const frame = makeShell({ win, db, web, icons: join(__dirname, '../dist/shell'), name: NAME, cmd: (c) => emit('cmd', c) })
+  // 缩放不是整数的屏幕上，开出来会比要的大几个像素。存的时候减掉，不然每开一次就大一圈
+  const made = win.getNormalBounds()
+  const frame = makeShell({ win, db, web, icons: join(__dirname, '../dist/shell'), name: NAME, cmd: (c) => emit('cmd', c), resized: (size) => emit('deskSize', size) })
   ipcMain.on('shell', (e, s: ShellState) => ours(e) && frame.update(s))
   ipcMain.on('desk', (e, line: DeskLine) => ours(e) && frame.line(line))
   ipcMain.on('deskDo', (e, what: DeskDo) => ours(e) && frame.act(what))
-  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  const page = (url: string) => url.split('#')[0]
+  win.webContents.on('will-navigate', (e) => page(e.url) !== page(win!.webContents.getURL()) && e.preventDefault()) // 只准重新载入自己，不准去别的网页
   // 只给自己的界面用麦克风，别的权限一律不给
   const { session } = win.webContents
   const own = (url?: string) => !!url && new URL(url).protocol === 'app:'
@@ -309,7 +275,9 @@ async function main() {
   win.once('ready-to-show', reveal)
   setTimeout(reveal, 1500) // 有的电脑要好几秒才画出界面，先把窗口显示出来
   win.on('close', (e) => {
-    if (!frame.closing(e) && win) db.set('window', frame.box())
+    if (frame.closing(e) || !win) return
+    const b = frame.box()
+    db.set('window', { ...b, width: b.width - made.width + size.width, height: b.height - made.height + size.height })
   })
   win.on('closed', () => (frame.end(), (win = null)))
   app.on('second-instance', () => frame.show())
@@ -317,6 +285,7 @@ async function main() {
   app.on('will-quit', () => {
     follower.stop()
     lib.stop()
+    sync.stop()
     void packs.sleep()
     db.close()
     // 有的电脑上 Windows 要几十秒才收走旧进程。先放开“只能开一个”的锁，马上重开才不会失败
@@ -324,5 +293,6 @@ async function main() {
   })
 
   await win.loadURL('app://ui/')
+  void sync.start()
   await lib.start()
 }

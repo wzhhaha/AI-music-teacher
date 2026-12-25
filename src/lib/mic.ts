@@ -1,4 +1,5 @@
 // 麦克风：录一句话、看音量、说完自动停。录音只留在内存里。
+import { phone } from '../catalog'
 import { pitchOf } from '../core/pitch'
 import { toWav } from './wav'
 
@@ -11,7 +12,7 @@ export interface Take {
 export const RATE = 16000
 
 const WHY: Record<string, string> = {
-  NotAllowedError: '没有使用麦克风的权限。请打开 Windows 设置 → 隐私和安全性 → 麦克风，允许桌面应用使用麦克风。',
+  NotAllowedError: phone ? '没有使用麦克风的权限。请到手机设置 → 应用 → AI-SING → 权限里，允许使用麦克风。' : '没有使用麦克风的权限。请打开 Windows 设置 → 隐私和安全性 → 麦克风，允许桌面应用使用麦克风。',
   NotFoundError: '没有找到麦克风。请插上麦克风或带麦的耳机，再试一次。',
   NotReadableError: '麦克风打不开，可能正被别的程序占用。',
   OverconstrainedError: '上次选的麦克风不在了，请在设置里重新选一个。',

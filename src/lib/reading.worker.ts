@@ -22,7 +22,8 @@ const look: Partial<Record<Lang, Look>> = {}
 let tokenizer: Tokenizer
 
 async function unzip(name: string) {
-  const r = await fetch(new URL('/dict/' + name, location.origin))
+  // 安卓打包时会擅自解压 .gz 并去掉后缀，所以手机版里改叫 .gzip
+  const r = await fetch(new URL('/dict/' + name + (import.meta.env.MODE === 'phone' ? 'ip' : ''), location.origin))
   if (!r.ok || !r.body) throw new Error(`dict ${name} ${r.status}`)
   return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 }

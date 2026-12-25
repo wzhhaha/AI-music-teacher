@@ -1,0 +1,11 @@
+{
+  "appId": "com.aijiaochang.app",
+  "appName": "AI-SING",
+  "webDir": "dist-phone",
+  "loggingBehavior": "debug",
+  "server": { "errorPath": "old.html" },
+  "android": { "minWebViewVersion": 111 },
+  "plugins": {
+    "SystemBars": { "insetsHandling": "disable" }
+  }
+}

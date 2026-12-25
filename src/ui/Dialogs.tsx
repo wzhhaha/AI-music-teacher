@@ -1,16 +1,22 @@
 // 导入音乐、AI 找歌、AI 接口和移除歌曲的对话框。
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { byline, native, remember, trackById } from '../catalog'
+import { byline, HERE, native, phone, remember, trackById } from '../catalog'
 import { VENDORS, type Kind, type ModelList, type Provider, type Vendor } from '../core/ai'
 import type { ImportItem } from '../core/api'
 import type { FindKind, FindResult } from '../core/find'
+import { PACKS } from '../core/packs'
 import type { Song } from '../core/song'
+import { SAY } from '../core/speech'
+import { LANG_NAME, type Lang } from '../core/words'
 import { LANG_TAG } from '../data/songs'
 import { startFollow, stopFollow } from '../player'
-import { go, runImport, useApp, useProviders } from '../store'
-import { attempt, Btn, Dialog, Switch, TrackRow } from './bits'
+import { loadVoicePacks, speak, useVoicePacks } from '../speech'
+import { go, runImport, useApp, usePackOn, usePaths, useProviders } from '../store'
+import { useSync } from '../sync'
+import { attempt, Btn, Dialog, Select, Switch, TrackRow } from './bits'
 import { Cover } from './Cover'
 import { Icon, type IconName } from './Icon'
+import { PackRow } from './PackRow'
 
 const close = () => useApp.getState().set({ modal: null })
 /** 在浏览器里看样稿时，这些功能用不了。 */
@@ -22,6 +28,20 @@ const OnlyDesktop = ({ title }: { title: string }) => (
 )
 
 /* ---------- 导入 ---------- */
+/** 手机上的三种导入办法。 */
+export function PhoneImport() {
+  usePaths() // 开始扫描后，按钮上的字跟着变
+  const paired = useSync((s) => !!s.peers[0]?.online)
+  const run = (job: () => Promise<ImportItem[]>) => (useApp.getState().set({ modal: { type: 'import' } }), void runImport(job))
+  return (
+    <div className="phone-import">
+      <Btn icon="phone" kind="main" onClick={() => run(phone!.scanAll)}>{phone!.scanning() ? '重新扫描手机里的歌' : '扫描手机里的歌'}</Btn>
+      <Btn icon="lyrics" onClick={() => run(() => native!.pick('files'))}>只选几首</Btn>
+      <Btn icon="folder" onClick={() => run(() => native!.addDir())}>选一个文件夹</Btn>
+      {paired && <Btn icon="desk" onClick={() => useApp.getState().set({ modal: { type: 'fromPc' } })}>从电脑传</Btn>}
+    </div>
+  )
+}
 export function ImportDialog() {
   const items = useApp((s) => s.imports)
   const busy = useApp((s) => s.importing)
@@ -53,12 +73,12 @@ export function ImportDialog() {
       ) : (
         <div className="drop">
           <Icon n="upload" />
-          <b>把音乐文件或文件夹拖进来</b>
-          <small>支持 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS。文件留在原处，不会复制。</small>
-          <div className="row">
+          <b>{phone ? '把手机里的歌加进来' : '把音乐文件或文件夹拖进来'}</b>
+          <small>支持 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS。文件留在原处，不会复制。{phone && '扫描过的地方，以后放进去的新歌会自动加入。'}</small>
+          {phone ? <PhoneImport /> : <div className="row">
             <Btn icon="lyrics" kind="main" onClick={() => void runImport(() => native!.pick('files'))}>选择文件</Btn>
             <Btn icon="folder" onClick={() => void runImport(() => native!.pick('folder'))}>选择文件夹</Btn>
-          </div>
+          </div>}
         </div>
       )}
       {items && !busy && (
@@ -75,13 +95,13 @@ export function ImportDialog() {
                 <Icon n="key" />
                 <div>
                   <b>{[...new Set(locked.map((x) => x.note))].join('、')}的加密文件，这里不能播放</b>
-                  <p>点“打开”会用电脑上的默认程序播放，这边跟着同步。也可以导入同一首歌的 MP3 或 FLAC，或者搜一搜有没有授权的版本。</p>
-                  <div className="row"><Btn icon="link" onClick={() => (close(), startFollow(), go('learn'))}>跟随播放</Btn></div>
+                  <p>{phone ? '可以导入同一首歌的 MP3 或 FLAC，或者搜一搜有没有授权的版本。电脑版可以跟着网易云等播放器同步歌词。' : '点“打开”会用电脑上的默认程序播放，这边跟着同步。也可以导入同一首歌的 MP3 或 FLAC，或者搜一搜有没有授权的版本。'}</p>
+                  {!phone && <div className="row"><Btn icon="link" onClick={() => (close(), startFollow(), go('learn'))}>跟随播放</Btn></div>}
                 </div>
               </li>
             )}
             {locked.slice(0, 60).map((x) => (
-              <li key={x.name} className="slim"><Icon n="key" /><div><b>{x.title}</b><p>{x.artist || x.name}</p></div><Btn icon="play" fill onClick={() => void listen(x)}>打开</Btn><Btn icon="search" onClick={() => search(x)}>搜这首歌</Btn></li>
+              <li key={x.name} className="slim"><Icon n="key" /><div><b>{x.title}</b><p>{x.artist || x.name}</p></div>{!phone && <Btn icon="play" fill onClick={() => void listen(x)}>打开</Btn>}<Btn icon="search" onClick={() => search(x)}>搜这首歌</Btn></li>
             ))}
             {bad.slice(0, 60).map((x) => <li key={x.name} className="warn slim"><Icon n="x" /><div><b>{x.name}</b><p>{x.note}</p></div></li>)}
             {added.slice(0, 60).map((x) => <li key={x.name} className="slim"><Icon n="check" /><div><b>{x.song!.title}</b><p>{x.song!.artist} · {x.song!.qualities[0]?.note}{x.note && `。${x.note}`}</p></div></li>)}
@@ -173,7 +193,7 @@ export function FindDialog({ id }: { id: string }) {
           <p className="dialog-text">
             {found.hidden > 0 && `另有 ${found.hidden} 个网站不在可信名单里，没有列出。`}
             {found.dead > 0 && `${found.dead} 个网页打不开，已去掉。`}
-            买好的歌放进扫描文件夹，会自动加入音乐库。
+            {phone && !phone.scanning() ? '买好的歌下载到手机后，扫描一下就会加入音乐库。' : '买好的歌放进扫描文件夹，会自动加入音乐库。'}
           </p>
         </>
       )}
@@ -229,10 +249,12 @@ function ModelPicker({ list, value, onPick }: { list: ModelList; value: string; 
   )
 }
 
-export function ProviderDialog({ edit }: { edit?: Provider }) {
-  const [kind, setKind] = useState<Kind>(edit?.kind ?? 'deepseek')
+/** say 是想听 AI 读哪种语言，这时要挑会朗读的厂家。 */
+export function ProviderDialog({ edit, say }: { edit?: Provider; say?: Lang }) {
+  const able = (Object.keys(SAY) as Kind[]).filter((k) => !say || say === 'und' || SAY[k]!.langs.includes(say))
+  const [kind, setKind] = useState<Kind>(edit?.kind ?? (say ? able[0] : 'deepseek'))
   const [state, setState] = useState<{ busy?: 'test' | 'save' | 'models'; ok?: string; bad?: string }>({})
-  const [model, setModel] = useState(edit?.model ?? VENDORS.deepseek.model)
+  const [model, setModel] = useState(edit?.model ?? VENDORS[kind].model)
   const [list, setList] = useState<ModelList | null>(null)
   const [hasKey, setHasKey] = useState(!!edit)
   const [sure, setSure] = useState(false)
@@ -270,18 +292,17 @@ export function ProviderDialog({ edit }: { edit?: Provider }) {
   return (
     <Dialog title={edit ? '修改 AI 接口' : '添加 AI 接口'}>
       <form className="stack" autoComplete="off" onChange={() => (state.ok || state.bad) && setState({})} onSubmit={(e: FormEvent<HTMLFormElement>) => (e.preventDefault(), void run(e.currentTarget, 'save'))}>
+        {say && !edit && <p className="notice">“AI 读”和“AI 唱”要用会读{LANG_NAME[say]}的接口：{able.map((k) => VENDORS[k].name).join('、')}。{!able.includes(kind) && <b>{v.name}还不会读。</b>}</p>}
         <div className="field">
           <label htmlFor="vendor">厂家</label>
-          <select className="input" id="vendor" value={kind} onChange={(e) => change(e.target.value as Kind)}>
-            {Object.entries(VENDORS).map(([k, x]) => <option key={k} value={k}>{k === 'custom' ? '自定义（兼容 OpenAI 格式）' : x.name}</option>)}
-          </select>
+          <Select id="vendor" value={kind} options={(Object.keys(VENDORS) as Kind[]).map((k) => [k, k === 'custom' ? '自定义（兼容 OpenAI 格式）' : VENDORS[k].name] as const)} onChange={change} />
           <small>{v.hint}{!v.search && '。自定义接口不能用来联网找歌'}</small>
           <VendorLinks v={v} />
         </div>
         <label className="field">
           API Key
           <input className="input" name="key" type="password" autoComplete="new-password" spellCheck={false} placeholder={edit ? '已经保存，不改就留空' : '粘贴你的 Key'} required={!edit} onChange={(e) => (setHasKey(!!edit || !!e.target.value.trim()), setList(null))} />
-          <small>用 Windows 的加密功能保存在这台电脑上，不会显示出来，也不会同步到手机。</small>
+          <small>用{phone ? '手机系统' : ' Windows '}的加密功能保存在{HERE}上，不会显示出来，也不会同步到{phone ? '电脑' : '手机'}。</small>
         </label>
         <div className="field">
           <label htmlFor="model">模型</label>
@@ -314,19 +335,90 @@ export function ProviderDialog({ edit }: { edit?: Provider }) {
   )
 }
 
+/* ---------- 语音包 ---------- */
+/** 电脑上没有某种语言的语音时，请 Windows 装一个，或者改用云端接口。text 是刚才想读的那一句。 */
+export function VoiceDialog({ lang, text }: { lang: Lang; text?: string }) {
+  const packs = useVoicePacks()
+  useEffect(loadVoicePacks, [])
+  const { step = 'none', part, why } = packs[lang] ?? {}
+  const other = Object.values(packs).find((p) => p.step === 'busy' && p.lang !== lang)
+  const name = LANG_NAME[lang] + '语音'
+  const { set, say } = useApp.getState()
+  if (step === 'busy')
+    return (
+      <Dialog title={`安装${name}`}>
+        <p role="status">{part === undefined ? 'Windows 正在准备…' : part < 1 ? `Windows 正在下载 ${Math.floor(part * 100)}%` : 'Windows 正在安装…'}</p>
+        <progress className="dialog-bar" aria-label={`${name}的进度`} max={1} value={part !== undefined && part < 1 ? part : undefined} />
+        <p className="dialog-text">可以关掉这个窗口去做别的，装好了会告诉你。</p>
+        <div className="row end"><Btn onClick={close}>关闭</Btn></div>
+      </Dialog>
+    )
+  if (step !== 'none')
+    return (
+      <Dialog title={`${name}装好了`}>
+        <p className="dialog-text">{step === 'has' ? '现在可以用它读和唱了。如果没有声音，请退出本软件再打开一次。' : '重启电脑后就能用。'}</p>
+        <div className="row end">
+          {step === 'has' && text && <Btn icon="ear" onClick={() => void speak(text, lang)}>听一下</Btn>}
+          <Btn kind="main" onClick={close}>知道了</Btn>
+        </div>
+      </Dialog>
+    )
+  // 装不上的原因会写进 packs，这里只处理还没开始装就被拒绝的情况
+  const add = () => native!.addVoice(lang).catch((e: Error) => useVoicePacks.getState()[lang]?.why || say(e.message))
+  return (
+    <Dialog title={`没有${name}`}>
+      {why && <p className="notice bad" role="alert">{why}</p>}
+      <p className="dialog-text">{!why && `这台电脑还没有${name}。Windows 有免费的，装好以后不用联网就能读。`}要下载几百 MB。点“{why ? '再试一次' : '安装'}”后，Windows 会问你是否允许，请选“是”。</p>
+      <div className="row end">
+        <Btn onClick={() => set({ modal: { type: 'provider' } })}>用 AI 接口朗读</Btn>
+        <Btn kind="main" icon="download" disabled={!!other} onClick={() => void add()}>{other ? `等${LANG_NAME[other.lang]}语音装完` : why ? '再试一次' : '安装'}</Btn>
+      </div>
+      <p className="dialog-note">也可以<button type="button" className="link" onClick={() => attempt(native!.voiceSettings())}>去 Windows 设置里添加</button>。那里看不到进度，点“添加”后要等几分钟到十几分钟。</p>
+    </Dialog>
+  )
+}
+
+/* ---------- 还不知道旋律 ---------- */
+/** 点了“唱”，但还没有这首歌的旋律：要先从歌里听出原唱。 */
+export function TuneDialog() {
+  const ready = usePackOn('split')
+  return (
+    <Dialog title={ready ? '可以唱了' : '还不知道这首歌的旋律'}>
+      <p className="dialog-text">
+        {phone
+          ? '唱要照着原唱的旋律，手机上还听不出来。在电脑版的“我的声音”里分析一次这首歌，同步过来就能唱。也可以在手机的“我的声音”里自己唱一段，就照你唱的来。'
+          : `唱要照着原唱的旋律。有了“${PACKS.split.name}”，软件会先听出这一句原唱的旋律，再照着唱。只在这台电脑上算，不会上传。`}
+      </p>
+      {!phone && <PackRow id="split" />}
+      <div className="row end"><Btn kind="main" onClick={close}>知道了</Btn></div>
+    </Dialog>
+  )
+}
+
 /* ---------- 移除歌曲 ---------- */
 export function ForgetDialog({ id }: { id: string }) {
   const { title, real } = trackById(id)
-  const mine = real?.source !== 'import'
+  const mine = real?.source !== 'import' || !!real.ours
   return (
     <Dialog title={mine ? '删除下载的文件' : '从音乐库移除'}>
       <p className="dialog-text">
-        {mine ? `《${title}》的文件会移到回收站，需要时可以恢复。喜欢和收藏夹里的记录会保留，还能在线听。` : `《${title}》会从音乐库、喜欢和收藏夹里移除。电脑上的音乐文件不会删除。`}
+        {mine ? `《${title}》的文件会${phone ? '从手机里删除，不能恢复' : '移到回收站，需要时可以恢复'}。喜欢和收藏夹里的记录会保留，${real?.source !== 'import' ? '还能在线听' : phone ? '以后还能从电脑传过来' : '以后还能从手机传过来'}。` : `《${title}》会从音乐库、喜欢和收藏夹里移除。${phone ? '手机' : '电脑'}上的音乐文件不会删除。`}
       </p>
       <div className="row end">
         <Btn onClick={close}>取消</Btn>
-        <Btn kind="main" danger onClick={() => (close(), attempt(native?.forget(id, mine)))}>{mine ? '移到回收站' : '移除'}</Btn>
+        <Btn kind="main" danger onClick={() => (close(), attempt(native?.forget(id, mine)))}>{mine ? (phone ? '删除' : '移到回收站') : '移除'}</Btn>
       </div>
+    </Dialog>
+  )
+}
+
+/** 清单在打包时生成，见 vite.config.ts。 */
+export function LicensesDialog() {
+  const [text, setText] = useState('正在读取…')
+  useEffect(() => void fetch('/licenses.md').then((r) => r.text()).then(setText, () => setText('清单读不出来。')), [])
+  return (
+    <Dialog title="开源许可" wide>
+      <pre className="licenses" tabIndex={0}>{text}</pre>
     </Dialog>
   )
 }

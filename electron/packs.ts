@@ -146,7 +146,7 @@ export function makePacks({ dir, runtime, worker, fetch, emit, idle: quiet = 600
   }
   function wake() {
     if (proc) return proc
-    const p = utilityProcess.fork(worker, [runtime, dir], { serviceName: 'AI教唱 本机模型', stdio: 'ignore' })
+    const p = utilityProcess.fork(worker, [runtime, dir], { serviceName: 'AI-SING 本机模型', stdio: 'ignore' })
     p.on('message', ({ id, ok, error }) => {
       const w = waiting.get(id)
       waiting.delete(id)
@@ -188,5 +188,6 @@ export function makePacks({ dir, runtime, worker, fetch, emit, idle: quiet = 600
     },
     hear: (lang: Lang, wav: Uint8Array) => run<string>('hear', 'hear', [lang, wav]),
     split: (left: Float32Array, right: Float32Array, skip: number, take: number) => run<Frames>('split', 'split', [left, right, skip, take]),
+    band: (left: Float32Array, right: Float32Array, skip: number, take: number) => run<Float32Array[]>('split', 'band', [left, right, skip, take]),
   }
 }

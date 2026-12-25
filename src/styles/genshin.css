@@ -3,6 +3,7 @@
   --f-title: 'ZCOOL XiaoWei', 'Noto Serif SC Variable', serif; --stroke: 1.55; --r: 14px; --r-s: 99px; --cover-r: 8px; --lyr-weight: 650;
   --star: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
   --cream: #f1ebdf; --slate: #39435a; --gold: var(--accent-2);
+  --pop: rgb(var(--tint) / 0.95); --pop-shadow: 0 0 0 1px var(--line), var(--shadow); --pop-line: transparent; --pop-r: 16px; --pop-item: 10px;
 }
 [data-theme='genshin'][data-tone='dark'] {
   color-scheme: dark;
@@ -28,9 +29,8 @@
 [data-theme='genshin'] .pop.panel { position: fixed; }
 [data-theme='genshin'] .panel:not(.tracks, .pop, .drawer)::after { content: ''; position: absolute; inset: 5px; border: 1px solid color-mix(in srgb, var(--gold) 46%, transparent); border-radius: 10px; pointer-events: none; }
 [data-theme='genshin'] :is(.dialog, .wordcard, .flash, .resume-main, .result, .set)::before { content: ''; position: absolute; left: calc(50% - 9px); top: -4px; width: 18px; height: 18px; clip-path: var(--star); background: var(--gold); z-index: 1; }
-[data-theme='genshin'] :is(.pop, .dialog, .drawer, .mini) { --panel: rgb(var(--tint) / 0.95); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
-[data-theme='genshin'] .dialog, [data-theme='genshin'] .set { overflow: visible; }
-[data-theme='genshin'] .dialog { overflow: auto; }
+[data-theme='genshin'] :is(.pop, .dialog, .drawer, .mini) { --panel: var(--pop); box-shadow: var(--pop-shadow); }
+[data-theme='genshin'] .set { overflow: visible; }
 [data-theme='genshin'] .drawer { border-radius: 0; }
 [data-theme='genshin'] .side { padding: 18px 14px 12px; border-right: 1px solid var(--line); background: linear-gradient(90deg, rgb(var(--tint) / 0.5), rgb(var(--tint) / 0.16)); }
 [data-theme='genshin'] .logo { border-radius: 50%; background: var(--slate); color: var(--cream); box-shadow: 0 0 0 2px rgb(var(--tint)), 0 0 0 3px var(--gold); }

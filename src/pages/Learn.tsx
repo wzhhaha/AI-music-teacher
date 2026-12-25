@@ -1,14 +1,16 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { byline, useTrack } from '../catalog'
+import { byline, phone, useTrack } from '../catalog'
 import type { Found } from '../core/dict'
 import { HARD, LANG_NAME, LANG_TAG, READING_NAME, timingOf, type Lang, type Line, type Track, type Word } from '../data/songs'
 import { go, lineAt, player, providerName, PROVIDERS, SIZES, useApp, usePlayer, type Layer } from '../store'
-import { speak } from '../speech'
+import { hush, sayWord, useWord, type Way } from '../speech'
 import { openLesson, patchLyrics, saveZh, useJob, useStudy } from '../lesson'
-import { attempt, Btn, FolderMenu, Heart, Mouth, Pop, Slider, Switch } from '../ui/bits'
+import { attempt, Btn, FolderMenu, HardSound, Heart, Pop, Slider, Switch, VocalSwitch } from '../ui/bits'
 import { Cover } from '../ui/Cover'
-import { Icon } from '../ui/Icon'
+import { Icon, type IconName } from '../ui/Icon'
+import { useLayer } from '../ui/layers'
 import { useFollowed } from '../player'
+import { sampleOf } from '../sounds'
 import { Listening, LyricMenu, StudyStrip, useClip, useMeaning, VersionMenu, WordExtra, type Mode } from './Study'
 
 type Pick = { line: number; word: number }
@@ -105,9 +107,12 @@ const LyricLine = memo(function LyricLine({ track, index, active, near, picked, 
           <ul className="hints" aria-label="本句难音">
             {hardOf(line).map((h) => (
               <li key={h}>
-                <b>{HARD[h].s}</b>
-                <code>{HARD[h].ipa}</code>
-                <span>{HARD[h].py}</span>
+                <button type="button" title="单独听这个音" onClick={(e) => (e.stopPropagation(), sampleOf(h).play())}>
+                  <Icon n="volume" />
+                  <b>{HARD[h].s}</b>
+                  <code>{HARD[h].ipa}</code>
+                  <span>{HARD[h].py}</span>
+                </button>
               </li>
             ))}
           </ul>
@@ -142,53 +147,54 @@ function Senses({ found, word, lang, small }: { found: Found; word: Word; lang: 
   )
 }
 
+const HERE_VOICE = phone ? '手机自带的语音' : ' Windows 语音'
+const WAYS: [Way, IconName, string, string][] = [
+  ['here-say', 'ear', '本地读', `用${HERE_VOICE}慢慢读，不用联网`],
+  ['here-sing', 'note', '本地唱', `用${HERE_VOICE}，照着这首歌的旋律慢慢唱`],
+  ['ai-say', 'ear', 'AI 读', '请 AI 接口朗读，声音由 AI 生成。读过的会存下来，再听不收费'],
+  ['ai-sing', 'note', 'AI 唱', '用 AI 朗读的声音，照着这首歌的旋律慢慢唱'],
+]
 export function WordCard({ track, word, line, index, onClose }: { track: Track; word: Word; line: number; index: number; onClose: () => void }) {
   const key = track.id + word.t
   const saved = useApp((s) => s.vocab.some((v) => v.key === key))
   const lang = word.l ?? track.lang
   const clip = useClip(track, line, index)
   const mean = useMeaning(track, word)
+  const heard = useWord()
+  useEffect(() => hush, [key]) // 换了词或关掉卡片，声音也停下
   return (
     <section className="wordcard panel" aria-label={`${word.t} 的讲解`}>
       <Btn icon="x" label="关闭讲解" className="close" onClick={onClose} />
-      <header>
-        <span className="wc-r">
-          {word.r ? <Reading text={word.r} lang={lang} /> : lang !== 'und' && '没有查到读音'}
-        </span>
-        <h3 lang={LANG_TAG[lang]}>{word.t}</h3>
-        <p>
-          {word.p && <span className="tag">{word.p}</span>}
-          {word.k && word.k !== word.t && (
-            <span lang={LANG_TAG[lang]} className="wc-k">
-              {lang === 'ko' ? `实际读 [${word.k}]` : word.k}
-            </span>
-          )}
-        </p>
-      </header>
-      {mean.from !== 'dict' && <p className={'wc-m' + (mean.from && mean.from !== 'free' ? ' dim' : '')}>{mean.text}{mean.from === 'free' && <small>机器翻译，可能不准</small>}</p>}
-      {mean.found && <Senses found={mean.found} word={word} lang={lang} small={mean.from !== 'dict'} />}
-      {word.n && <p className="wc-n">{word.n}</p>}
-      {track.real && <WordExtra track={track} word={word} line={line} />}
-      {word.h?.filter((h) => HARD[h]).map((h) => (
-        <div className="sound" key={h}>
-          <Mouth sound={h} />
-          <div>
-            <b>
-              {HARD[h].s} <code>{HARD[h].ipa}</code>
-            </b>
-            <p>
-              近似音：{HARD[h].py}
-              <br />
-              {HARD[h].tip}
-            </p>
-          </div>
-        </div>
-      ))}
+      <div className="wc-body" key={key}>
+        <header>
+          <span className="wc-r">
+            {word.r ? <Reading text={word.r} lang={lang} /> : lang !== 'und' && '没有查到读音'}
+          </span>
+          <h3 lang={LANG_TAG[lang]}>{word.t}</h3>
+          <p>
+            {word.p && <span className="tag">{word.p}</span>}
+            {word.k && word.k !== word.t && (
+              <span lang={LANG_TAG[lang]} className="wc-k">
+                {lang === 'ko' ? `实际读 [${word.k}]` : word.k}
+              </span>
+            )}
+          </p>
+        </header>
+        {mean.from !== 'dict' && <p className={'wc-m' + (mean.from && mean.from !== 'free' ? ' dim' : '')}>{mean.text}{mean.from === 'free' && <small>机器翻译，可能不准</small>}</p>}
+        {mean.found && <Senses found={mean.found} word={word} lang={lang} small={mean.from !== 'dict'} />}
+        {word.n && <p className="wc-n">{word.n}</p>}
+        {track.real && <WordExtra track={track} word={word} line={line} />}
+        {word.h?.filter((h) => HARD[h]).map((h) => <HardSound key={h} h={h} near />)}
+      </div>
       <footer>
         {lang !== 'und' && (
-          <Btn icon="ear" onClick={() => void speak(word.k && lang === 'ja' ? word.k : word.t, lang)}>
-            慢读
-          </Btn>
+          <div className="ways" role="group" aria-label="听这个词">
+            {WAYS.map(([way, icon, name, tip]) => (
+              <Btn key={way} icon={icon} on={heard.way === way} className={heard.way === way && heard.busy ? 'busy' : ''} tip={tip} onClick={() => void sayWord(way, track, word, line, index)}>
+                {name}
+              </Btn>
+            ))}
+          </div>
         )}
         {clip && (
           <Btn icon="slow" onClick={clip}>
@@ -321,6 +327,7 @@ export function Learn() {
   const playing = usePlayer(lineAt)
   const active = mode === 'tap' ? taps.length : synced ? playing : -1
   const job = useJob()
+  const following = !!useFollowed()
   const size = useApp((s) => s.lyricSize)
   const others = useApp((s) => s.readSize + s.zhSize)
   const ver = useApp((s) => s.versions[id]) ?? MT_ONLY
@@ -375,6 +382,10 @@ export function Learn() {
     return () => removeEventListener('keydown', key, true)
   }, [mode])
 
+  const word = picked && track.lines[picked.line]?.words[picked.word]
+  useLayer(!!mode, () => setMode(''))
+  useLayer(!!word, () => setPicked(null))
+
   if (track.real && !track.lines.length) return <Listening track={track} />
   const onLine =
     mode === 'align' && lyrics
@@ -390,7 +401,6 @@ export function Learn() {
   const version = study?.data?.versions.find((v) => v.id === study.data!.now)
   const onZh = mode === 'edit' && version && lyrics ? (i: number, zh: string) => attempt(saveZh(id, version, lyrics.lines[i].text, zh)) : undefined
   const translating = track.real && job.id === id
-  const word = picked && track.lines[picked.line]?.words[picked.word]
   const hold = () => (held.current = Date.now())
   return (
     <div className="learn">
@@ -400,13 +410,14 @@ export function Learn() {
           <div className="song-name">
             <h1 lang={LANG_TAG[track.lang]}>{track.title}</h1>
             <p>
-              {byline(track)}
+              <span>{byline(track)}</span>
               {LANG_NAME[track.lang] && <span className="tag">{LANG_NAME[track.lang]}</span>}
             </p>
           </div>
           <div className="song-acts">
             <Heart id={id} />
             <FolderMenu id={id} />
+            {!following && <VocalSwitch id={id} />}
             {track.lines.length > 0 && (
               <>
                 <ViewMenu lang={track.lang} />
@@ -456,6 +467,7 @@ export function Learn() {
           <div className="bigcover">
             <Cover track={track} />
             {track.lines.length > 0 && <p>点歌词里的任意一个词，看读音、口型和用法</p>}
+            {!track.real && <p className="dim">示例歌的旋律由软件合成，没有真人演唱</p>}
           </div>
         )}
       </aside>

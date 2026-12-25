@@ -6,6 +6,7 @@ import type { Fix, LyricLine, Lyrics } from './core/lyrics'
 import type { Found } from './core/dict'
 import type { Lang, Line, Word } from './core/words'
 import type { Ask, Job } from './lib/reading.worker'
+import { usePlayer } from './player'
 import { useApp } from './store'
 
 type Words = Line['words']
@@ -67,7 +68,7 @@ function carry(id: string, from: LyricLine[], to: LyricLine[]) {
   set({ learned: { ...learned, [id]: to.flatMap((l, i) => (known.has(l.text) ? [i] : [])) } })
 }
 const memo = new Map<string, { key: string; words: Words[] }>()
-async function show(id: string, data: Lesson) {
+async function show(id: string, data: Lesson, synced = false) {
   const { lyrics } = data
   if (!lyrics) {
     useCatalog.setState(({ sheets: { [id]: _, ...sheets } }) => ({ sheets }))
@@ -82,7 +83,7 @@ async function show(id: string, data: Lesson) {
     if (words) memo.set(id, hit)
   }
   const old = useStudy.getState()[id]?.data?.lyrics
-  if (old) carry(id, old.lines, lyrics.lines)
+  if (old && !synced) carry(id, old.lines, lyrics.lines) // 同步来的“已学会”在对方那边已经换算过
   const now = data.versions.find((v) => v.id === data.now)
   const lines = lyrics.lines.map((l, i): Line => {
     const note = data.notes[l.text]
@@ -104,12 +105,16 @@ export async function openLesson(id: string, again = false) {
   const cur = useStudy.getState()[id]
   if (!native || !has(id) || !trackById(id).real || (cur && !(again && cur.state !== 'loading') && cur.state !== 'failed')) return
   put(id, { state: 'loading' })
+  const waiting = () => useStudy.getState()[id]?.state === 'loading' // 等的时候可以自己导入，那样就不用再管这次的结果
   try {
-    await show(id, await native.lesson(metaOf(id)))
+    const data = await native.lesson(metaOf(id))
+    if (waiting()) await show(id, data)
   } catch (e) {
-    put(id, { state: 'failed', why: (e as Error).message })
+    if (waiting()) put(id, { state: 'failed', why: (e as Error).message })
   }
 }
+/** 同步后重新读一遍。 */
+export const refresh = (id: string) => native!.lesson(metaOf(id)).then((data) => show(id, data, true)).catch(() => {})
 /** 执行一次修改，并刷新显示。出错时原样抛出，由调用的界面提示。 */
 export async function change(id: string, job: Promise<Lesson | null>) {
   const data = await job
@@ -117,7 +122,12 @@ export async function change(id: string, job: Promise<Lesson | null>) {
   return data
 }
 /** 返回 false 表示用户没有选文件。 */
-export const importLyricsFor = async (id: string) => !!(await change(id, native!.pickLyrics(id)))
+export async function importLyricsFor(id: string) {
+  const ok = !!(await change(id, native!.pickLyrics(id)))
+  // 选文件要一会儿，这时可能已经放到下一首了，不说一声会以为没导入成功
+  if (ok && usePlayer.getState().trackId !== id) useApp.getState().say(`《${trackById(id).title}》的歌词导入好了。`)
+  return ok
+}
 const of = (id: string) => useStudy.getState()[id]?.data
 export const saveLyrics = (id: string, lyrics: Lyrics) => change(id, native!.saveLesson(id, { lyrics }))
 export const patchLyrics = (id: string, more: Partial<Lyrics>) => saveLyrics(id, { ...of(id)!.lyrics!, ...more })

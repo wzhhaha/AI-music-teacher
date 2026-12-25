@@ -1,5 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
-import { coverUrl, useCatalog } from '../catalog'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import { coverUrl, readCover, trackById, useCatalog } from '../catalog'
 import type { Track } from '../data/songs'
 
 /** 真实歌曲显示真实封面；没有封面时画一张，颜色由歌曲编号决定。 */
@@ -10,6 +12,37 @@ export function Cover({ track, className = '', small }: { track: Track; classNam
   if (track.real?.art && broken !== key)
     return <img className={'cover ' + className} src={coverUrl(track.id, small)} alt={`${track.title} 封面`} loading="lazy" decoding="async" draggable={false} onError={() => setBroken(key)} />
   return <Drawn track={track} className={className} />
+}
+
+/** 给系统播放面板用的封面图片：有真封面就用真的，没有就把画的那张转成图片。同一首歌只做一次。 */
+export function picture(id: string): Promise<string | null> {
+  const key = `${id}|${useCatalog.getState().art[id] ?? 0}`
+  if (key !== made.key) made = { key, art: make(id) }
+  return made.art
+}
+let made = { key: '', art: Promise.resolve<string | null>(null) }
+async function make(id: string) {
+  const track = trackById(id)
+  const found = track.real?.art ? await readCover(id) : null
+  if (found) return found
+  await new Promise((ok) => requestIdleCallback(ok, { timeout: 1000 })) // 不和界面抢时间
+  const box = document.createElement('div')
+  const root = createRoot(box)
+  flushSync(() => root.render(<Drawn track={track} className="" />))
+  const svg = box.firstElementChild!
+  for (const [k, v] of [['xmlns', 'http://www.w3.org/2000/svg'], ['width', '256'], ['height', '256']]) svg.setAttribute(k, v)
+  const img = new Image()
+  img.src = 'data:image/svg+xml,' + encodeURIComponent(svg.outerHTML)
+  root.unmount()
+  try {
+    await img.decode()
+  } catch {
+    return null
+  }
+  const cv = document.createElement('canvas')
+  cv.width = cv.height = 256
+  cv.getContext('2d')!.drawImage(img, 0, 0, 256, 256)
+  return cv.toDataURL('image/jpeg', 0.9)
 }
 
 /** 用矢量图形画的封面。 */

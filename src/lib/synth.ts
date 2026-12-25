@@ -16,13 +16,15 @@ function rng(seed: number) {
   return () => ((s = (s * 16807) % 2147483647) / 2147483647)
 }
 
-const wavUrl = (pcm: Float32Array) => URL.createObjectURL(new Blob([toWav(pcm, RATE) as BlobPart], { type: 'audio/wav' }))
 const urls = new Map<string, Promise<string>>()
+const tops = new Map<string, number>() // 完整的歌最响有多大。伴奏按同样的比例放大，开关原唱时乐器不会忽大忽小
+const PEAK = 0.86
 
-/** 合成示例歌曲：每个音节一个旋律音，让歌词高亮和音乐对得上。 */
-export function trackUrl(track: Track): Promise<string> {
-  let job = urls.get(track.id)
-  if (!job) urls.set(track.id, (job = render(track)))
+/** 合成示例歌曲：每个音节一个旋律音，让歌词高亮和音乐对得上。bare = 只要伴奏，不要主旋律。 */
+export function trackUrl(track: Track, bare = false): Promise<string> {
+  const key = track.id + bare
+  let job = urls.get(key)
+  if (!job) urls.set(key, (job = render(track, bare)))
   return job
 }
 
@@ -61,26 +63,29 @@ export function melodyOf(track: Track): Note[] {
 const TAIL = 2.2 // 每段多算一截，让回声自然衰减
 
 /** 按句分段同时合成再叠加。整首放进一个音频图会慢十几倍。 */
-async function render(track: Track): Promise<string> {
+async function render(track: Track, bare: boolean): Promise<string> {
+  if (bare) await trackUrl(track)
   const { dur } = timingOf(track)
   const bar = (60 / track.bpm) * 4
   const pcm = new Float32Array(Math.ceil(dur * RATE))
   const starts = Array.from({ length: Math.ceil(dur / bar) }, (_, i) => i * bar)
   await Promise.all(
     starts.map(async (from) => {
-      const piece = await part(track, from, Math.min(dur, from + bar), TAIL)
+      const piece = await part(track, from, Math.min(dur, from + bar), TAIL, bare)
       const at = Math.round(from * RATE)
       for (let i = 0; i < piece.length && at + i < pcm.length; i++) pcm[at + i] += piece[i]
     }),
   )
-  return wavUrl(pcm)
+  const top = pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 1e-9)
+  if (!bare) tops.set(track.id, top)
+  return URL.createObjectURL(new Blob([toWav(pcm, RATE, (PEAK * top) / tops.get(track.id)!) as BlobPart], { type: 'audio/wav' }))
 }
 
 /** 合成从 from 开始、在 to 之前起音的所有音符。 */
-async function part(track: Track, from: number, to: number, tail: number): Promise<Float32Array> {
+async function part(track: Track, from: number, to: number, tail: number, bare: boolean): Promise<Float32Array> {
   const full = timingOf(track).dur
   const dur = to - from + tail
-  const notes = melodyOf(track).filter((n) => n.at >= from - 1e-6 && n.at < to - 1e-6)
+  const notes = bare ? [] : melodyOf(track).filter((n) => n.at >= from - 1e-6 && n.at < to - 1e-6)
   const beat = 60 / track.bpm
   const ctx = new OfflineAudioContext(1, Math.ceil(dur * RATE), RATE)
   const out = ctx.createGain()

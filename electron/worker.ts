@@ -35,12 +35,27 @@ function hear(lang: Lang, wav: Uint8Array): string {
 }
 
 let knife: unknown = null
-/** 分出人声，再逐帧听音高。前 skip 秒只是给模型看的上文，结果从 skip 开始，共 take 秒。 */
-function split(left: Float32Array, right: Float32Array, skip: number, take: number): Frames {
+/** 分成人声和伴奏两份，各有左右两个声道。 */
+function cut(left: Float32Array, right: Float32Array) {
   knife ??= load('split', () => lib.createOfflineSourceSeparation({ model: { spleeter: { vocals: './vocals.int8.onnx', accompaniment: './accompaniment.int8.onnx' }, numThreads, provider: 'cpu', debug: 0 } }))
   const { stems, sampleRate: rate } = lib.offlineSourceSeparationProcess(knife, { samples: [left, right], sampleRate: 44100, enableExternalBuffer: false }) as { stems: Float32Array[][]; sampleRate: number }
+  return { stems, rate }
+}
+/** 只要伴奏。前 skip 秒只是给模型看的上文，结果从 skip 开始，共 take 秒，不够的部分是静音。 */
+function band(left: Float32Array, right: Float32Array, skip: number, take: number): Float32Array[] {
+  const { stems, rate } = cut(left, right)
+  const from = Math.round(skip * rate)
+  return stems[1].map((x) => {
+    const out = new Float32Array(Math.round(take * rate))
+    out.set(x.subarray(from, from + out.length))
+    return out
+  })
+}
+/** 分出人声，再逐帧听音高。skip 和 take 同上。 */
+function split(left: Float32Array, right: Float32Array, skip: number, take: number): Frames {
+  const { stems, rate } = cut(left, right)
   const mono = ([l, r]: Float32Array[]) => l.map((v, i) => (v + (r ?? l)[i]) / 2)
-  const [vocals, band] = stems.map(mono)
+  const [vocals, back] = stems.map(mono)
   const size = Math.round(rate * 0.046)
   const count = Math.floor(take / HOP)
   const out: Frames = { midi: new Float32Array(count), voice: new Float32Array(count), back: new Float32Array(count) }
@@ -50,14 +65,14 @@ function split(left: Float32Array, right: Float32Array, skip: number, take: numb
     if (from < 0 || from + size > vocals.length) continue
     const x = vocals.subarray(from, from + size)
     out.voice[i] = loud(x)
-    out.back[i] = loud(band.subarray(from, from + size))
+    out.back[i] = loud(back.subarray(from, from + size))
     const p = pitchOf(x, rate)
     if (p) out.midi[i] = p.midi
   }
   return out
 }
 
-const can: Record<string, (...a: any[]) => unknown> = { hear, split }
+const can: Record<string, (...a: any[]) => unknown> = { hear, split, band }
 process.parentPort.on('message', ({ data: { id, what, args } }) => {
   try {
     process.parentPort.postMessage({ id, ok: can[what](...args) })

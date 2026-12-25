@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { trackById, useTrack } from '../catalog'
+import { HERE, phone, trackById, useTrack } from '../catalog'
 import { mb, PACKS } from '../core/packs'
 import { makeRange, makeTones, mergeTones, type Range, type Tone } from '../core/pitch'
 import { LANG_TAG, timingOf } from '../data/songs'
@@ -82,7 +82,7 @@ function Measure({ old, onDone }: { old: Range | null; onDone: () => void }) {
         <div className="row">
           {on ? <Btn icon="check" kind="main" onClick={end}>{wide ? '测好了' : '停下'}</Btn> : <Btn icon="mic" kind="main" onClick={() => void begin()}>{old ? '重新测' : '开始测'}</Btn>}
           {old && !on && <Btn onClick={onDone}>不测了</Btn>}
-          <small className="muted">声音只在这台电脑上听，不保存录音，也不会发出去。</small>
+          <small className="muted">声音只在{HERE}上听，不保存录音，也不会发出去。</small>
         </div>
       </section>
     </div>
@@ -139,7 +139,7 @@ function Fitting({ range, onAgain }: { range: Range; onAgain: () => void }) {
   const shift = usePlayer((s) => s.key)
   const playing = usePlayer((s) => s.playing)
   const track = useTrack(id)
-  const { sung, melody, phones } = useApp()
+  const { sung, melody, headset } = useApp()
   const [want, setWant] = useState<'song' | 'mine'>()
   const canSplit = usePackOn('split')
   const busy = useAnalysis((s) => (s.id === id ? s.done : null))
@@ -175,7 +175,7 @@ function Fitting({ range, onAgain }: { range: Range; onAgain: () => void }) {
     let end: () => void
     try {
       const key = usePlayer.getState().key
-      end = await hearPitch(useApp.getState().mic, !useApp.getState().phones, (p) => {
+      end = await hearPitch(useApp.getState().mic, !useApp.getState().headset, (p) => {
         const s = usePlayer.getState()
         if (!s.playing || s.loading) return
         got.add(p && { ...p, midi: p.midi - key }, s.time) // 换算回原调保存
@@ -273,9 +273,9 @@ function Fitting({ range, onAgain }: { range: Range; onAgain: () => void }) {
             </Pop>
           )}
         </div>
-        {!live && <Switch on={phones} onChange={() => set({ phones: !phones })} hint={phones ? '只录到你的声音，最准' : '会尽量消掉音箱里的歌声，但会听漏一些音'}>我戴着耳机</Switch>}
+        {!live && <Switch on={headset} onChange={() => set({ headset: !headset })} hint={headset ? '只录到你的声音，最准' : '会尽量消掉音箱里的歌声，但会听漏一些音'}>我戴着耳机</Switch>}
         <p className="vnote">{mine ? '建议是按你刚才唱的音算的，没唱到的地方不知道。唱的时候跑调了，就再唱一段，新的会盖掉旧的。' : !track.real ? '示例歌曲自带旋律，不用试唱就能看。' : pick.tones.length ? `原唱的音是软件从歌里听出来的，和声多的地方可能听错。${octave ? `原唱和你差得比较多，所以按${octave < 0 ? '低' : '高'}八度来算，男女声互相翻唱时常这样。` : ''}想更准，就自己唱一段。` : '唱的时候会从选中的那句前两秒开始放歌，唱完点“唱好了”。'}</p>
-        {track.real && !canSplit && !live && !pick.tones.length && <p className="vnote">不想先唱？在设置里打开“{PACKS.split.name}”（下载 {mb(PACKS.split.size)}），就能直接分析原唱。 <button type="button" className="link" onClick={() => go('settings')}>去设置</button></p>}
+        {track.real && !phone && !canSplit && !live && !pick.tones.length && <p className="vnote">不想先唱？在设置里打开“{PACKS.split.name}”（下载 {mb(PACKS.split.size)}），就能直接分析原唱。 <button type="button" className="link" onClick={() => go('settings')}>去设置</button></p>}
       </section>
 
       <aside className="vside">

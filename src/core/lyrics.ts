@@ -231,7 +231,7 @@ export async function searchLyrics(json: Json, s: Pick<Song, 'title' | 'artist' 
   const known = s.artist && s.artist !== '未知歌手'
   const rows = q ? await ask({ q }) : known ? await ask({ track_name: title, artist_name: s.artist }) : await ask({ track_name: title })
   // 歌手写法不同（例如中英文名）时，只按歌名再搜一次
-  if (!q && known && !rows.some((r) => fitOf(r, s) > 0.6)) rows.push(...(await ask({ q: `${title} ${s.artist}` })), ...(await ask({ track_name: title })))
+  if (!q && known && !rows.some((r) => fitOf(r, s) > 0.6)) rows.push(...(await Promise.all([ask({ q: `${title} ${s.artist}` }), ask({ track_name: title })])).flat())
   const seen = new Set<string>()
   return rows
     .filter((r) => !r.instrumental && (r.syncedLyrics || r.plainLyrics))

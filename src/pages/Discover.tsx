@@ -1,6 +1,6 @@
 // 电脑版的发现页：搜索三个公开音源和自己的音乐库。
 import { useEffect, useState } from 'react'
-import { byline, native, remember, trackById, useCatalog, useTrack } from '../catalog'
+import { byline, native, phone, remember, trackById, useCatalog, useTrack } from '../catalog'
 import { score, tokens, type Song } from '../core/song'
 import type { OnlineSource } from '../core/sources'
 import { LANG_NAME, LANG_TAG, TRACKS } from '../data/songs'
@@ -9,6 +9,7 @@ import { go, inLibrary, player, runImport, useApp, usePlayer } from '../store'
 import { Btn, Heart, Seg, TrackRow } from '../ui/bits'
 import { Cover } from '../ui/Cover'
 import { Icon } from '../ui/Icon'
+import { PhoneImport } from '../ui/Dialogs'
 import { LineDots } from './Browse'
 
 interface Result {
@@ -163,11 +164,11 @@ function Home() {
             <h2>先把你的歌放进来</h2>
             <p>三种办法，随时都能再加。也可以直接在上面搜歌名。</p>
           </div>
-          <div className="row">
+          {phone ? <PhoneImport /> : <div className="row">
             <Btn icon="upload" kind="main" onClick={() => set({ modal: { type: 'import' } })}>导入音乐文件</Btn>
             <Btn icon="folder" onClick={() => void runImport(() => native!.addDir())}>添加自动扫描的文件夹</Btn>
             <Btn icon="link" onClick={() => (startFollow(), go('learn'))}>跟随网易云等播放器</Btn>
-          </div>
+          </div>}
         </section>
       )}
       <header className="page-head"><h2>示例歌曲</h2><p>歌词、注音和翻译都已做好，可以先体验学唱</p></header>

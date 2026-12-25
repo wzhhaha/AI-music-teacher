@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import type { NowPlaying } from '../src/core/api'
 
 // PowerShell 变量名不分大小写，类型变量统一用 T 开头，避免和循环变量重名。
+// 有播放器刚退出时，Windows 给的 $mgr 可能一直停在旧样子，所以没有歌在放时每 4 秒、在放时每 15 秒重新要一份。
 const SCRIPT = String.raw`
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
 $out=New-Object IO.StreamWriter([Console]::OpenStandardOutput(),(New-Object Text.UTF8Encoding($false)));$out.AutoFlush=$true
@@ -14,14 +15,19 @@ $TStream=[Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Sto
 $asTask=([WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation${'`'}1'})[0]
 $toStream=[IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead',[Type[]]@([Windows.Storage.Streams.IInputStream,Windows.Storage.Streams,ContentType=WindowsRuntime]))
 function Wait-Op($op,$kind){$job=$asTask.MakeGenericMethod($kind).Invoke($null,@($op));if(!$job.Wait(2500)){throw 'timeout'};$job.Result}
-$mgr=Wait-Op ($TMgr::RequestAsync()) $TMgr
+$mgr=$null;try{$mgr=Wait-Op ($TMgr::RequestAsync()) $TMgr}catch{}
+$clock=[Diagnostics.Stopwatch]::StartNew();$ask=$null;$due=4000;$live=$false
 $last='';$drawn=@{};$cmd=$inp.ReadLineAsync()
 while($true){
+  $now=$clock.ElapsedMilliseconds
+  if($ask -and $ask.IsCompleted){if($ask.Status -eq 'RanToCompletion'){$mgr=$ask.Result};$ask=$null;$due=$now+4000}
+  if($now -ge $due -and (!$live -or $now -ge $due+11000)){try{$ask=$asTask.MakeGenericMethod($TMgr).Invoke($null,@($TMgr::RequestAsync()))}catch{};$due=$now+15000}
+  $all=@();if($mgr){try{$all=@($mgr.GetSessions())}catch{$mgr=$null;$due=$now}}
   if($cmd.IsCompleted){
     $line=$cmd.Result
     if($line -eq $null){break}
     $word=$line.Split('|')
-    foreach($ses in $mgr.GetSessions()){if($ses.SourceAppUserModelId -eq $word[1]){try{
+    foreach($ses in $all){if($ses.SourceAppUserModelId -eq $word[1]){try{
       switch($word[0]){
         'play'{$null=Wait-Op ($ses.TryPlayAsync()) ([bool])}
         'pause'{$null=Wait-Op ($ses.TryPauseAsync()) ([bool])}
@@ -32,7 +38,7 @@ while($true){
     $cmd=$inp.ReadLineAsync()
   }
   $list=New-Object Collections.ArrayList
-  foreach($ses in $mgr.GetSessions()){try{
+  foreach($ses in $all){try{
     $prop=Wait-Op ($ses.TryGetMediaPropertiesAsync()) $TProp
     $info=$ses.GetPlaybackInfo();$time=$ses.GetTimelineProperties()
     $item=[ordered]@{app=$ses.SourceAppUserModelId;title=$prop.Title;artist=$prop.Artist;album=$prop.AlbumTitle;playing=([int]$info.PlaybackStatus -eq 4);pos=$time.Position.TotalSeconds;dur=$time.EndTime.TotalSeconds;at=$time.LastUpdatedTime.ToUnixTimeMilliseconds()}
@@ -47,6 +53,7 @@ while($true){
       }catch{}
     }
   }catch{}}
+  $live=@($list|?{$_.playing}).Count -gt 0
   $json=ConvertTo-Json -Compress -InputObject @{list=@($list)}
   if($json -ne $last){$out.WriteLine($json);$last=$json}
   Start-Sleep -Milliseconds 300

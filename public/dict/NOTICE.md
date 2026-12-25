@@ -1,7 +1,7 @@
 Offline dictionaries / 离线词典
 ==============================
 
-The files in this folder were trimmed and reformatted for AI教唱: entries were
+The files in this folder were trimmed and reformatted for AI-SING: entries were
 selected, long explanations were shortened, and some entries were rewritten or
 added by hand. 这里的词典都经过筛选、缩短和改写，另外手工补充了一部分词条。
 The build script is tools/dict/build.py.

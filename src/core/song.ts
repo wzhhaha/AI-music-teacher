@@ -23,6 +23,8 @@ export interface Song {
   free: boolean // 作者或来源允许下载
   have?: Tier[] // 已经在这台电脑上的音质
   missing?: boolean // 文件被移走或删除
+  away?: boolean // 文件从来不在这里，在配对的另一台设备上
+  ours?: boolean // 文件是本软件存下来的，可以由本软件删掉
   problem?: string // 不能播放的原因
 }
 /** 真实地址只留在主程序里，界面只拿到 Song。 */
